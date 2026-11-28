@@ -54,6 +54,44 @@ local function tIsItemId(aId)
 	return GetItemInfoInstant(aId) ~= nil
 end
 
+-- Tooltip-Text eines Gegenstands bzw. Zaubers. Forevers Scan-Tooltip kennt weder
+-- SetItemByID noch SetSpellByID (und kein SetHyperlink zum Nachbauen) -- dort
+-- liefern die Tooltip-Daten den Text, Qualitaet und Gegenstandsstufe kommen wie
+-- beim angelegten Gegenstand aus dem Link.
+local function tItemTooltipText(aId)
+   if Sku.isForever then
+      local tLines = SkuCore:TooltipDataLines(C_TooltipInfo.GetItemByID(aId))
+      if not tLines then return "" end
+      if not SkuUtil:IsRetrievingItemInfo(tLines[1]) then
+         local _, tLink = GetItemInfo(aId)
+         if tLink then
+            local tQuality = SkuUtil:ItemQualityString(tLink)
+            if tQuality and SkuSettings:Sub("SkuCore").itemSettings.ShowItemQality == true then
+               tLines[1] = tLines[1].." ("..tQuality..")"
+            end
+            local tILvl = SkuUtil:ItemLevel(tLink)
+            if tILvl then
+               table.insert(tLines, 2, L["Item Level"]..": "..tILvl)
+            end
+         end
+      end
+      return table.concat(tLines, "\r\n")
+   end
+   SkuUtil:ResetScanningTooltip()
+   _G["SkuScanningTooltip"]:SetItemByID(aId)
+   return TooltipLines_helper(_G["SkuScanningTooltip"]:GetRegions())
+end
+
+local function tSpellTooltipText(aId)
+   if Sku.isForever then
+      local tLines = SkuCore:TooltipDataLines(C_TooltipInfo.GetSpellByID(aId))
+      return tLines and table.concat(tLines, "\r\n") or ""
+   end
+   SkuUtil:ResetScanningTooltip()
+   _G["SkuScanningTooltip"]:SetSpellByID(aId)
+   return TooltipLines_helper(_G["SkuScanningTooltip"]:GetRegions())
+end
+
 -- Make this feature user-toggleable (Features menu + persisted on/off). One line;
 -- the framework (SkuCore/ModuleManager.lua) handles the rest.
 SkuCore:RegisterToggleableModule("AtlasLootIntegration", function()
@@ -73,6 +111,47 @@ local tExpansions = {
    [1] = "Classic",
    [2] = "The Burning Crusade",
 }
+
+-- WoW Forever: AtlasLoot kennt dort nur EINE Spielversion (seine eigene
+-- Versionsauswahl ist abgeschaltet). Ein Modul mit Forever-Inhalten zeigt nur
+-- diese (die Classic-Originale bleiben bloss fuer Tooltips geladen), ein Modul
+-- ohne eigene (Fraktionen) faellt auf Classic zurueck. Dieselbe Regel wie in
+-- AtlasLoot: GetAviableGameVersion. nil auf allen anderen Clients.
+local function tForeverGameVersion(aModuleData)
+   if not Sku.isForever then return nil end
+   local tAL = _G.AtlasLoot
+   if not (tAL and tAL.FOREVER_VERSION_NUM and aModuleData and aModuleData.GetAviableGameVersion) then
+      return nil
+   end
+   return aModuleData:GetAviableGameVersion(tAL.FOREVER_VERSION_NUM)
+end
+
+-- Die Spielversionen, deren Inhalte der Index (Suche, "Droppt von") durchlaeuft.
+local function tIndexGameVersions(aModuleData)
+   local tVersion = tForeverGameVersion(aModuleData)
+   if tVersion then return { tVersion } end
+   return { 1, 2 }
+end
+
+-- WoW Forever: AtlasLoots "Upgrades"-Seiten fuellen sich erst, wenn sie in
+-- AtlasLoots eigenem Fenster ausgewaehlt sind -- im Sku-Menue blieben sie leer.
+local function tLootModules()
+   local tModules = AtlasLoot.Loader:GetLootModuleList().module
+   if not Sku.isForever then return tModules end
+   local tList = {}
+   for _, tModule in ipairs(tModules) do
+      if not tostring(tModule.addonName):find("_Upgrades$") then
+         tList[#tList + 1] = tModule
+      end
+   end
+   return tList
+end
+
+-- Zeilen ueber 1000000 verweisen in alten AtlasLoot-Daten auf ein Set. Forevers
+-- neue Berufe-Zauber liegen selbst ueber 1000000 und sind keine Sets.
+local function tIsPackedSetRow(aId)
+   return not Sku.isForever and aId > 1000000
+end
 
 AtlasLootIntegration.favoriteSlots = {
    [1] = {"INVTYPE_HEAD", {1},},
@@ -667,9 +746,7 @@ function AtlasLootIntegration:alIntegrationItemMenuBuilder(aParent, aType, aId, 
             -- uncached items reach this code at all, a tooltip that yields nothing must
             -- leave the entry readable instead of silencing it.
             local tTextFirstLine, tTextFull = tItemName, ""
-            SkuUtil:ResetScanningTooltip()
-            _G["SkuScanningTooltip"]:SetItemByID(aId)
-            local tScannedText = TooltipLines_helper(_G["SkuScanningTooltip"]:GetRegions())
+            local tScannedText = tItemTooltipText(aId)
             if SkuUtil:IsRetrievingItemInfo(tScannedText) then
                -- Data still not here despite ContinueOnItemData having fired: say so,
                -- keeping the name, and never hand the placeholder on as the name itself.
@@ -773,7 +850,7 @@ function AtlasLootIntegration:alIntegrationItemMenuBuilder(aParent, aType, aId, 
          --print("7)", "        ", "spell", aId, tName)
          local tNewSubMenuEntry = SkuOptions:InjectMenuItems(aParent, {SkuUtil:Unescape(tName)}, SkuGenericMenuItem)
          tNewSubMenuEntry.OnEnter = function(self, aValue, aName, aEnterFlag)
-            _G["SkuScanningTooltip"]:SetSpellByID(aId)
+            if not Sku.isForever then _G["SkuScanningTooltip"]:SetSpellByID(aId) end
 
             C_Timer.After(0.1, function()
                local tSections = {}
@@ -798,11 +875,10 @@ function AtlasLootIntegration:alIntegrationItemMenuBuilder(aParent, aType, aId, 
                end
       
                local tTextFirstLine, tTextFull = "", ""
-               SkuUtil:ResetScanningTooltip()
-               _G["SkuScanningTooltip"]:SetSpellByID(aId)
-               if TooltipLines_helper(_G["SkuScanningTooltip"]:GetRegions()) ~= "asd" then
-                  if TooltipLines_helper(_G["SkuScanningTooltip"]:GetRegions()) ~= "" then
-                     local tText = SkuUtil:Unescape(TooltipLines_helper(_G["SkuScanningTooltip"]:GetRegions()))
+               local tScannedText = tSpellTooltipText(aId)
+               if tScannedText ~= "asd" then
+                  if tScannedText ~= "" then
+                     local tText = SkuUtil:Unescape(tScannedText)
                      tTextFirstLine, tTextFull = SkuCore:ItemName_helper(tText)
                   end
                end
@@ -891,7 +967,7 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
    tNewMenuEntry.dynamic = true
    tNewMenuEntry.BuildChildren = function(self)
       --modules
-      local tModules = AtlasLoot.Loader:GetLootModuleList()
+      local tModules = { module = tLootModules() }
       for pluginIndex = 1, #tModules.module do
          --print("1)", pluginIndex, tModules.module[pluginIndex].tt_title, tModules.module[pluginIndex].addonName, tModules.module[pluginIndex].name, tModules.module[pluginIndex].tt_text)
          if AtlasLoot.Loader:IsModuleLoaded(tModules.module[pluginIndex].addonName) == false then
@@ -935,14 +1011,19 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                   local contentInteralName = tModulList[moduleIndex]
                   local mod = moduleData[contentInteralName]
                   local profName = SkuUtil:Unescape(mod:GetName() or "")
-                  if not tGroups[profName] then
-                     tGroups[profName] = {}
-                     tGroupOrder[#tGroupOrder + 1] = profName
+                  -- Forever: sonst laegen Classic- und Forever-Fassung eines
+                  -- Berufs uebereinander, jedes Rezept doppelt.
+                  local tForeverVersion = tForeverGameVersion(moduleData)
+                  if not tForeverVersion or mod.gameVersion == tForeverVersion or mod.gameVersion == 0 then
+                     if not tGroups[profName] then
+                        tGroups[profName] = {}
+                        tGroupOrder[#tGroupOrder + 1] = profName
+                     end
+                     tGroups[profName][#tGroups[profName] + 1] = {
+                        contentInteralName = contentInteralName,
+                        gameVersion = mod.gameVersion or 0,
+                     }
                   end
-                  tGroups[profName][#tGroups[profName] + 1] = {
-                     contentInteralName = contentInteralName,
-                     gameVersion = mod.gameVersion or 0,
-                  }
                end
                -- Innerhalb eines Berufs die Module nach gameVersion ordnen
                -- (Classic 1 vor BC 2 vor WotLK 3), damit gleiche Skill-Level
@@ -1004,7 +1085,7 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                               AtlasLootIntegration:alIntegrationItemMenuBuilder(aSelf, "spell", row[2])
                            end
                         end
-                        if row[2] > 1000000 then
+                        if tIsPackedSetRow(row[2]) then
                            local tSetId = tonumber(string.sub(tostring(row[2]), 5))
                            AtlasLootIntegration:alIntegrationItemMenuBuilder(aSelf, "set", tSetId)
                         end
@@ -1081,12 +1162,8 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                return
             end
 
-            --expansions
-            for selectedGameVersion = 1, #tExpansions do
-               local tNewSubMenuEntry = SkuOptions:InjectMenuItems(self, {tExpansions[selectedGameVersion]}, SkuGenericMenuItem)
-               tNewSubMenuEntry.dynamic = true
-               tNewSubMenuEntry.sorting = true
-               tNewSubMenuEntry.BuildChildren = function(self)
+            -- Der Inhalt EINER Spielversion dieses Moduls, unter `self`.
+            local function tBuildVersionContent(self, selectedGameVersion)
                   --cats
                   local tModulList = AtlasLoot.ItemDB:GetModuleList(tModules.module[pluginIndex].addonName)
                   local moduleData = AtlasLoot.ItemDB:Get(tModules.module[pluginIndex].addonName)
@@ -1098,6 +1175,12 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                   --   Modul-Name enthält "Welt"/"World"  → "Weltbosse"
                   --   alles andere                       → "Schlachtzüge"
                   local groupInstances, groupRaids, groupWorldBosses = {}, {}, {}
+                  -- Forever: Sammlungen, PvP und Fraktionen sind weder
+                  -- Instanzen noch Schlachtzuege -- dort nach AtlasLoots
+                  -- eigenen Inhaltsarten gruppieren.
+                  local tByContentType = tForeverGameVersion(moduleData) ~= nil
+                     and not tModules.module[pluginIndex].addonName:find("_DungeonsAndRaids$")
+                  local groupByType = {}
                   for moduleIndex = 1, #tModulList do
                      local contentInteralName = tModulList[moduleIndex]
                      if moduleData[contentInteralName].gameVersion == selectedGameVersion or moduleData[contentInteralName].gameVersion == 0 then
@@ -1105,7 +1188,10 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                         local moduleName = moduleData[contentInteralName]:GetName() or ""
                         local isWorldBoss = moduleName:lower():find("welt")
                            or moduleName:lower():find("world boss")
-                        if contentIndex == 1 then
+                        if tByContentType then
+                           groupByType[contentIndex] = groupByType[contentIndex] or {}
+                           table.insert(groupByType[contentIndex], contentInteralName)
+                        elseif contentIndex == 1 then
                            groupInstances[#groupInstances + 1] = contentInteralName
                         elseif isWorldBoss then
                            groupWorldBosses[#groupWorldBosses + 1] = contentInteralName
@@ -1168,9 +1254,11 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                                              --local bossData = AtlasLoot.ItemDB:GetBossTable(tModules.module[pluginIndex].addonName, contentInteralName, bossIndex)
                                              local items, tableType, diffData = AtlasLoot.ItemDB:GetItemTable(tModules.module[pluginIndex].addonName, contentInteralName, bossIndex, difficultyIndex)
                                              if items then
+                                                local tHasRows = false
                                                 --print("6)", "      ", type(items), #items, items, "--", tableType, "--", diffData, #diffData)
                                                 for itemIndex = 1, #items do
                                                    if type(items[itemIndex][2]) == "number" then
+                                                      tHasRows = true
                                                       
                                                       --local tSkuName = ""
                                                       --if SkuDB.itemDataTBC[items[itemIndex][2]] then
@@ -1198,7 +1286,7 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                                                       if SkuDB.itemDataTBC[items[itemIndex][2]] then
                                                          --print("8)", "          ", SkuUtil:Unescape(SkuDB.itemDataTBC[items[itemIndex][2]][1]))
                                                       end
-                                                      if items[itemIndex][2] > 1000000 then
+                                                      if tIsPackedSetRow(items[itemIndex][2]) then
                                                          local tSetId = tostring(items[itemIndex][2])
                                                          tSetId = string.sub(tSetId, 5)
                                                          tSetId = tonumber(tSetId)
@@ -1209,6 +1297,11 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                                                       --print("7)", "        ", "coll", items[itemIndex][2], tName)
                                                       AtlasLootIntegration:alIntegrationItemMenuBuilder(self, "collection", items[itemIndex][2])
                                                    end
+                                                end
+                                                -- Platzhalterseiten ("kommt bald") haben keine
+                                                -- Gegenstaende: sagen statt zurueckspringen.
+                                                if Sku.isForever and not tHasRows then
+                                                   SkuOptions:InjectMenuItems(self, {L["Empty"]}, SkuGenericMenuItem)
                                                 end
                                              else
                                                 local tNewSubMenuEntry = SkuOptions:InjectMenuItems(self, {L["Empty"]}, SkuGenericMenuItem)
@@ -1284,7 +1377,7 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                                                             AtlasLootIntegration:alIntegrationItemMenuBuilder(self, "spell", items[itemIndex][2])
                                                          end
                                                       end
-                                                      if items[itemIndex][2] > 1000000 then
+                                                      if tIsPackedSetRow(items[itemIndex][2]) then
                                                          local tSetId = tonumber(string.sub(tostring(items[itemIndex][2]), 5))
                                                          AtlasLootIntegration:alIntegrationItemMenuBuilder(self, "set", tSetId)
                                                       end
@@ -1316,15 +1409,40 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                   -- der Cursor sprang zur Erweiterung zurück. Mit tBuildGroup
                   -- entstehen pro Modul immer mindestens die Boss-Einträge,
                   -- der Step-Back greift nicht mehr.
+                  local contentTypeCount = 0
+                  if tByContentType then
+                     for contentIndex = 1, #contentTypes do
+                        if groupByType[contentIndex] then
+                           contentTypeCount = contentTypeCount + 1
+                           tBuildGroup(SkuUtil:Unescape(contentTypes[contentIndex][1]), groupByType[contentIndex])
+                        end
+                     end
+                  end
                   tBuildGroup(L["AL_Instances"],          groupInstances)
                   tBuildGroup(L["AL_Raids"],       groupRaids)
                   tBuildWorldBossGroup(L["AL_WorldBosses"], groupWorldBosses)
 
                   -- "Keine Daten"-Hinweis, falls AtlasLoot für diese
                   -- Erweiterung kein Modul liefert.
-                  if (#groupInstances + #groupRaids + #groupWorldBosses) == 0 then
+                  if (#groupInstances + #groupRaids + #groupWorldBosses + contentTypeCount) == 0 then
                      SkuOptions:InjectMenuItems(self, {L["No data"]}, SkuGenericMenuItem)
                   end
+            end
+
+            -- Forever: keine Erweiterungs-Ebene, es gibt nur die eine Version.
+            local tForeverVersion = tForeverGameVersion(AtlasLoot.ItemDB:Get(tModules.module[pluginIndex].addonName))
+            if tForeverVersion then
+               tBuildVersionContent(self, tForeverVersion)
+               return
+            end
+
+            --expansions
+            for selectedGameVersion = 1, #tExpansions do
+               local tNewSubMenuEntry = SkuOptions:InjectMenuItems(self, {tExpansions[selectedGameVersion]}, SkuGenericMenuItem)
+               tNewSubMenuEntry.dynamic = true
+               tNewSubMenuEntry.sorting = true
+               tNewSubMenuEntry.BuildChildren = function(self)
+                  tBuildVersionContent(self, selectedGameVersion)
                end
             end
          end
@@ -1485,9 +1603,7 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                               -- the node already carries so a failed read cannot silence
                               -- it, and never let the placeholder become the name.
                               local tTextFirstLine, tTextFull = SkuOptions.currentMenuPosition.textFirstLine, ""
-                              SkuUtil:ResetScanningTooltip()
-                              _G["SkuScanningTooltip"]:SetItemByID(aId)
-                              local tScannedText = TooltipLines_helper(_G["SkuScanningTooltip"]:GetRegions())
+                              local tScannedText = tItemTooltipText(aId)
                               if SkuUtil:IsRetrievingItemInfo(tScannedText) then
                                  tTextFirstLine = SkuCore:PendingItemLabel(aId)
                               elseif tScannedText ~= "asd" and tScannedText ~= "" then
@@ -1569,11 +1685,10 @@ function AtlasLootIntegration:alIntegrationMenuBuilder()
                      end
          
                      local tTextFirstLine, tTextFull = "", ""
-                     SkuUtil:ResetScanningTooltip()
-                     _G["SkuScanningTooltip"]:SetItemByID(aId)
-                     if TooltipLines_helper(_G["SkuScanningTooltip"]:GetRegions()) ~= "asd" then
-                        if TooltipLines_helper(_G["SkuScanningTooltip"]:GetRegions()) ~= "" then
-                           local tText = SkuUtil:Unescape(TooltipLines_helper(_G["SkuScanningTooltip"]:GetRegions()))
+                     local tScannedText = tItemTooltipText(aId)
+                     if tScannedText ~= "asd" then
+                        if tScannedText ~= "" then
+                           local tText = SkuUtil:Unescape(tScannedText)
                            tTextFirstLine, tTextFull = SkuCore:ItemName_helper(tText)
                         end
                      end
@@ -1725,7 +1840,7 @@ tQueryAllBody = function()
    wipe(tItemNameTable)
 
    --plugins
-   local tModules = AtlasLoot.Loader:GetLootModuleList()
+   local tModules = { module = tLootModules() }
    for pluginIndex = 1, #tModules.module do
       --print("1)", pluginIndex, tModules.module[pluginIndex].tt_title, tModules.module[pluginIndex].addonName, tModules.module[pluginIndex].name, tModules.module[pluginIndex].tt_text)
 
@@ -1747,7 +1862,7 @@ tQueryAllBody = function()
          local tDifficulties = moduleData:GetDifficultys()
 
          --expansions
-         for selectedGameVersion = 1, #tExpansions do
+         for _, selectedGameVersion in ipairs(tIndexGameVersions(moduleData)) do
             --if selectedGameVersion == 2 then
 
             --cats
@@ -1854,7 +1969,7 @@ tQueryAllBody = function()
                                        --if SkuDB.itemDataTBC[items[itemIndex][2]] then
                                           --print("8)", "          ", SkuUtil:Unescape(SkuDB.itemDataTBC[items[itemIndex][2]][1]))
                                        --end
-                                       if items[itemIndex][2] > 1000000 then
+                                       if tIsPackedSetRow(items[itemIndex][2]) then
                                           local tSetId = tostring(items[itemIndex][2])
                                           tSetId = string.sub(tSetId, 5)
                                           tSetId = tonumber(tSetId)

@@ -1689,12 +1689,14 @@ function SkuCore:ApplyTrainerFilters()
 	-- [21.11.2026] Beast training shows ONLY what can be learned (before: all three states). A row reached by scrolling from Sku's code is
 	-- tainted and BuyTrainerService is then refused for pets (measured 21.11.2026); with the filter Blizzard rebuilds the list securely
 	-- (TRAINER_UPDATE) and the learnable skills are the first rows of the window.
-	-- the menu entry "Anzeige" (trainerForever.lua) switches SkuCore.petTrainerView between "learnable" (default) and "learned" (read-only list)
+	-- the menu entry "Anzeige" (trainerForever.lua) switches SkuCore.petTrainerView between "learnable" (default), "locked"
+	-- (requirements not met, 28.11.2026) and "learned"; the last two are read-only lists
 	local tLearned = tPet and SkuCore.petTrainerView == "learned"
+	local tLocked = tPet and SkuCore.petTrainerView == "locked"
 	-- [24.11.2026] Beast training: the game reports skills the pet already knows as "available" (not "used"), so the "used" filter alone
 	-- gave an EMPTY learned list. "available" therefore stays on in both views; trainerForever.lua sorts known / not known itself.
 	SetTrainerServiceTypeFilter("available", true)
-	SetTrainerServiceTypeFilter("unavailable", false)
+	SetTrainerServiceTypeFilter("unavailable", tLocked)
 	SetTrainerServiceTypeFilter("used", tLearned)
 	if tPet then
 		-- the list is rebuilt by Blizzard after TRAINER_UPDATE; refresh the Sku menu at several moments so it never shows the old list

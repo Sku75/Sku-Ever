@@ -2,6 +2,26 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.60 (28.11.2026)
+
+### Kurzfassung
+- Behoben: Atlas Loot zeigt auf WoW Forever die Forever-Inhalte, und die Gegenstände haben wieder Tooltips.
+- Neu: Die Wildtierausbildung hat die Ansicht "noch nicht lernbar" und sagt, welche Stufe dem Tier fehlt.
+
+### Atlas Loot auf WoW Forever
+Was: Die Listen zeigten nur Classic-Inhalte oder "Keine Daten". Jetzt kommen sie aus den Forever-Daten von AtlasLoot Continued: Instanzen, Schlachtzüge, PvP, Ruf, Sammlungen und Berufe, ohne Zwischenstufe für die Erweiterung, und auch die Suche findet sie. Gegenstände und Zauber lesen ihren Tooltip wieder vor, vorher gab es dabei einen Fehler. Im Spiel geprüft: Instanzliste, Boss und Gegenstände mit Tooltip. Suche, PvP, Ruf, Sammlungen und Berufe sind im Spiel noch nicht geprüft.
+Gut zu wissen: Für die Schlachtzüge hat AtlasLoot noch keine Daten, dort steht "Leer". Der Eintrag "Upgrades for you" ist in Sku ebenfalls leer.
+Wie: SkuCore/alIntegration.lua, nur für WoW Forever.
+
+### Wildtierausbildung
+Was: Die Anzeige hat drei Ansichten: noch lernbar, noch nicht lernbar und schon gelernt. Ist das Tier für eine Fertigkeit zu niedrig, steht sie unter "noch nicht lernbar" mit der benötigten und der aktuellen Stufe. Der irreführende Zusatz "erst andere lernen" ist weg. Liegt eine lernbare Fertigkeit im Spielfenster zu weit unten, kann Sku sie weiterhin nicht auswählen und sagt das.
+Wie: SkuCore/trainerForever.lua, SkuCore/Core.lua.
+
+### Downloads
+- Sku-Ever-Spielordner.zip: komplett.
+- Sku-Ever-0.60.zip: Ordner Sku.
+- SkuPacks.zip, die SkuEngine-Gruppen und der Installer sind unverändert gegenüber 0.59.
+
 ## Sku-Ever 0.59 (28.11.2026)
 
 ### Kurzfassung

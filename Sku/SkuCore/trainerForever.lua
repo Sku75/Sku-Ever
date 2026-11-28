@@ -63,6 +63,21 @@ local function tPetSkillKnown(aName, aRankText)
 	return tKnownRank ~= nil and tKnownRank > 0 and tRankNumber(aRankText) <= tKnownRank
 end
 
+-- The level a pet skill needs and the pet's level, only while the pet is still too low for it (otherwise nil).
+local function tPetLevelMissing(aIndex)
+	local tNeed, tHave = GetTrainerServiceLevelReq(aIndex), UnitLevel("pet")
+	if Sku.IsSecret(tNeed) or Sku.IsSecret(tHave) then return nil end
+	if type(tNeed) == "number" and type(tHave) == "number" and tHave > 0 and tNeed > tHave then
+		return tNeed, tHave
+	end
+end
+
+local function tPetLevelText(aNeed, aHave)
+	return Sku.deEn("nicht lernbar, dein Tier braucht Stufe " .. aNeed .. " und hat erst Stufe " .. aHave,
+		"not learnable, your pet needs level " .. aNeed .. " and is only level " .. aHave,
+		"pas apprenable, votre familier doit être niveau " .. aNeed .. ", il est niveau " .. aHave)
+end
+
 local function tIsAlreadyKnownMessage(aMessage)
 	if type(aMessage) ~= "string" or type(ERR_PET_SPELL_ALREADY_KNOWN) ~= "string" then return false end
 	local tPrefix = ERR_PET_SPELL_ALREADY_KNOWN:match("^(.-)%%s")
@@ -126,12 +141,19 @@ local function tPageList(aDirection)
 end
 
 local gAfterSelection   -- the announce/focus-Learn routine behind the ClassTrainer_SetSelection hook (set in tHookSelection)
--- Beast training: entry that switches the window between "still learnable" and "already learned" (the second list is only for reading)
+-- Beast training: entry that steps the window through three views: "still learnable" (default), "not yet learnable" (the
+-- pet does not meet the requirements) and "already learned". The last two are only for reading. [28.11.2026]
+local PET_VIEW_NEXT = { learnable = "locked", locked = "learned", learned = "learnable" }
+local function tPetViewName(aView)
+	if aView == "learned" then return Sku.deEn("schon gelernt", "already learned", "déjà appris") end
+	if aView == "locked" then return Sku.deEn("noch nicht lernbar", "not yet learnable", "pas encore apprenable") end
+	return Sku.deEn("noch lernbar", "still learnable", "encore apprenable")
+end
+
 local function tAddViewToggle(aParentChilds)
-	local tLearnedView = SkuCore.petTrainerView == "learned"
-	local tLabel = tLearnedView
-		and Sku.deEn("Anzeige: schon gelernt, Enter schaltet auf noch lernbar", "view: already learned, Enter switches to still learnable", "affichage : déjà appris, Entrée passe à encore apprenable")
-		or Sku.deEn("Anzeige: noch lernbar, Enter schaltet auf schon gelernt", "view: still learnable, Enter switches to already learned", "affichage : encore apprenable, Entrée passe à déjà appris")
+	local tView = SkuCore.petTrainerView or "learnable"
+	local tLabel = Sku.deEn("Anzeige: ", "view: ", "affichage : ") .. tPetViewName(tView)
+		.. Sku.deEn(", Enter schaltet auf ", ", Enter switches to ", ", Entrée passe à ") .. tPetViewName(PET_VIEW_NEXT[tView])
 	table.insert(aParentChilds, tLabel)
 	aParentChilds[tLabel] = {
 		RoC = "Child",
@@ -144,12 +166,9 @@ local function tAddViewToggle(aParentChilds)
 		quietClick = true,
 		func = function()
 			if InCombatLockdown() then return end
-			SkuCore.petTrainerView = (SkuCore.petTrainerView == "learned") and "learnable" or "learned"
+			SkuCore.petTrainerView = PET_VIEW_NEXT[SkuCore.petTrainerView or "learnable"]
 			SkuCore:ApplyTrainerFilters()   -- sets the filter, Blizzard rebuilds the list, the menu is refreshed 0.3 s later
-			C_Timer.After(0.6, function()
-				tSay(SkuCore.petTrainerView == "learned" and Sku.deEn("schon gelernt", "already learned", "déjà appris")
-					or Sku.deEn("noch lernbar", "still learnable", "encore apprenable"))
-			end)
+			C_Timer.After(0.6, function() tSay(tPetViewName(SkuCore.petTrainerView or "learnable")) end)
 		end,
 	}
 end
@@ -389,17 +408,24 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 		end)
 	end
 
-	local tPetLearnedView = tIsPet and SkuCore.petTrainerView == "learned"
+	local tPetView = tIsPet and (SkuCore.petTrainerView or "learnable") or nil
+	local tPetLearnedView = tPetView == "learned"
+	local tPetLockedView = tPetView == "locked"
 	local tListed = 0
+	local tPetLog = {}
 	for _, i in ipairs(tOrder) do
 		-- Observed on Forever: name, state, ?, ?, rank text
 		local tName, tState, _, _, tRankText = GetTrainerServiceInfo(i)
 		-- Beast training: the game reports already known skills as "available" too. Each view lists only its own kind
-		-- (learnable view: not known; learned view: known), so the two lists never mix.
+		-- (learnable view: not known, requirements met; locked view: not known, "unavailable"; learned view: known).
 		local tSkip = false
+		local tNeedLevel, tHaveLevel
 		if tIsPet and tName and tName ~= "" then
-			local tIsKnown = (tState == "used") or (tState == "available" and tPetSkillKnown(tName, tRankText))
-			tSkip = (tIsKnown ~= tPetLearnedView)
+			local tIsKnown = (tState == "used") or tPetSkillKnown(tName, tRankText)
+			-- a skill the pet is too low for counts as locked, even when the window reports it as "available"
+			if not tIsKnown then tNeedLevel, tHaveLevel = tPetLevelMissing(i) end
+			local tIsLocked = (tState == "unavailable") or tNeedLevel ~= nil
+			tSkip = (tIsKnown ~= tPetLearnedView) or (not tIsKnown and tIsLocked ~= tPetLockedView)
 		end
 		if tName and tName ~= "" and not tSkip and (not tOnlyInView or tServiceInView(i)) then
 			tListed = tListed + 1
@@ -411,14 +437,18 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 				tStateText = L["not enough points"]
 			end
 			-- Already learned (the game still reports it as learnable): listed as learned, cannot be chosen.
-			local tKnownSkill = tIsPet and tState == "available" and tPetSkillKnown(tName, tRankText)
+			local tKnownSkill = tIsPet and tState ~= "used" and tPetSkillKnown(tName, tRankText)
 			if tKnownSkill or (tIsPet and tState == "used") then
 				tStateText = L["learned"]
 			end
 
 			local tLabel = tName
 			if tRankText and tRankText ~= "" then tLabel = tLabel .. " " .. tRankText end
+			if tNeedLevel then
+				tStateText = tPetLevelText(tNeedLevel, tHaveLevel)
+			end
 			tLabel = tLabel .. " (" .. tStateText .. ")"
+			if tIsPet then tPetLog[#tPetLog + 1] = tName .. " " .. tostring(tRankText or "") .. "=" .. tostring(tState) end
 
 			-- details: cost, requirements, description
 			local tParts = { tName }
@@ -441,13 +471,16 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 			local tDesc = GetTrainerServiceDescription(i)
 			if type(tDesc) == "string" and tDesc ~= "" then tParts[#tParts + 1] = tDesc end
 
-			local tSelectable = tState == "available" and not tKnownSkill
+			local tSelectable = tState == "available" and not tKnownSkill and not tNeedLevel
 			local tRow = tSelectable and tRowFor(i) or nil
 			-- beast training: a row that is off screen is not used (the list only shows learnable skills, see ApplyTrainerFilters)
 			-- beast training: no scrolling from Sku (it taints the row, Learn is refused): a skill below the window's edge says so
 			local tViaScroll = false
 			if tIsPet and tSelectable and not tRow then
-				tLabel = tLabel .. ", " .. Sku.deEn("im Fenster nicht sichtbar, erst andere lernen", "not in view, learn others first", "pas visible, apprenez d'abord les autres")
+				tLabel = tLabel .. ", " .. Sku.deEn("kann hier nicht ausgewählt werden, im Spielfenster zu weit unten",
+					"cannot be chosen here, too far down in the game window", "ne peut pas être choisi ici, trop bas dans la fenêtre")
+				dprint("trainerRow", "tier ohne Zeile", "index", i, "name", tostring(tName), tostring(tRankText),
+					"braucht", tostring(tLevel), "hat", tostring(UnitLevel("pet")))
 			elseif tSelectable and not tRow then
 				tLabel = tLabel .. ", " .. L["cannot be selected, reopen the window"]
 				dprint("trainerRow", "keine Zeile", "index", i, "name", tostring(tName), "stufe", tostring(tLevel),
@@ -501,6 +534,12 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 				tEntry.click = true
 				tEntry.quietClick = true
 				tEntry.func = function() tSay(L["Already learned"]) end
+			elseif tPetLockedView then
+				tEntry.click = true
+				tEntry.quietClick = true
+				local tWhy = tNeedLevel and tPetLevelText(tNeedLevel, tHaveLevel)
+					or Sku.deEn("noch nicht lernbar", "not yet learnable", "pas encore apprenable")
+				tEntry.func = function() tSay(tWhy) end
 			end
 			aParentChilds[tLabel] = tEntry
 		end
@@ -508,11 +547,20 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 
 	if not tIsPet then tAddPageButton(aParentChilds, 1) end
 
+	-- what the beast training list shows (written once per change)
+	if tIsPet then
+		local tLine = tPetView .. " | " .. tNum .. " | " .. table.concat(tPetLog, "; ")
+		if tLine ~= SkuCore.petTrainerLastLog then
+			SkuCore.petTrainerLastLog = tLine
+			dprint("trainerView", tLine)
+		end
+	end
+
 	-- Learn: secure click on Blizzard's own Learn button for the chosen skill.
 	local tTrainButton = ClassTrainerTrainButton
-	if tSelectedIndex and tTrainButton and tTrainButton:IsVisible() then
+	if tSelectedIndex and tTrainButton and tTrainButton:IsVisible() and (not tIsPet or tPetView == "learnable") then
 		local tSelName, tSelState, _, _, tSelRankText = GetTrainerServiceInfo(tSelectedIndex)
-		if tSelName and tSelState == "available" and not (tIsPet and tPetSkillKnown(tSelName, tSelRankText)) then
+		if tSelName and tSelState == "available" and not (tIsPet and (tPetSkillKnown(tSelName, tSelRankText) or tPetLevelMissing(tSelectedIndex))) then
 			local tSelCost = GetTrainerServiceCost(tSelectedIndex)
 			tSelCost = (tonumber(tSelCost) and tSelCost > 0) and tSelCost or nil
 			local tLabel = L["Learn"] .. ": " .. tSelName
@@ -556,9 +604,13 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 		end
 	end
 	if tIsPet and tListed == 0 then
-		tAddText(aParentChilds, tPetLearnedView
-			and Sku.deEn("Noch nichts gelernt", "Nothing learned yet", "Rien appris pour l'instant")
-			or Sku.deEn("Nichts mehr lernbar", "Nothing left to learn", "Plus rien à apprendre"), nil)
+		local tEmpty = Sku.deEn("Nichts mehr lernbar", "Nothing left to learn", "Plus rien à apprendre")
+		if tPetLearnedView then
+			tEmpty = Sku.deEn("Noch nichts gelernt", "Nothing learned yet", "Rien appris pour l'instant")
+		elseif tPetLockedView then
+			tEmpty = Sku.deEn("Nichts gesperrt", "Nothing locked", "Rien de verrouillé")
+		end
+		tAddText(aParentChilds, tEmpty, nil)
 	elseif tNum == 0 then
 		tAddText(aParentChilds, L["Menu empty"], nil)
 	end
