@@ -2,6 +2,20 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.59 (28.11.2026)
+
+### Kurzfassung
+- Behoben: Shift F12 beendet die Route wieder vollständig. Vorher konnte der Beacon des Wegpunkts weitertönen, besonders am Questgeber, und eine neue Route lief dann parallel.
+
+### Shift F12 schaltet alle Beacons ab
+Was: Beim Beenden einer Route werden alle laufenden Beacons gelöscht. Die Schleife dafür übersprang jeden zweiten Beacon. Lief neben dem Routen-Beacon noch ein weiterer, etwa ein Quest-Beacon am Questgeber, blieb der Wegpunkt-Beacon oft übrig. Er tönte weiter, ohne dass Sku ihn noch kannte, und eine neue Route lief neben ihm her. Jetzt werden alle Beacons sicher gelöscht.
+Wie: SkuNav/Core.lua (SelectWP mit leerem Namen): erst die Namen aller Beacons sammeln, dann jeden löschen, statt in der schrumpfenden Liste vorwärts zu laufen.
+
+### Downloads
+- Sku-Ever-Spielordner.zip: komplett.
+- Sku-Ever-0.59.zip: Ordner Sku.
+- SkuPacks.zip, die SkuEngine-Gruppen und der Installer sind unverändert gegenüber 0.58.
+
 ## Sku-Ever 0.58 (27.11.2026)
 
 ### Kurzfassung

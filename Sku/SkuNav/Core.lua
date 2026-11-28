@@ -4144,7 +4144,14 @@ function SkuNav:SelectWP(aWpName, aNoVoice)
 	end
 
 	if aWpName == "" then
+		-- Copy the names first: DestroyBeacon removes from the very list GetBeacons walks, and a forward walk over a
+		-- shrinking list skipped every second beacon. With a quest marker beacon running beside the route beacon, the
+		-- route's waypoint beacon survived Shift-F12 and kept sounding, untracked (28.11.2026).
+		local tBeaconNames = {}
 		for i, v in SkuOptions.BeaconLib:GetBeacons("SkuOptions") do
+			tBeaconNames[#tBeaconNames + 1] = v
+		end
+		for _, v in ipairs(tBeaconNames) do
 			SkuOptions.BeaconLib:DestroyBeacon("SkuOptions", v)
 		end
 		SkuSettings:Sub("SkuNav").selectedWaypoint = ""
