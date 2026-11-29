@@ -2,6 +2,31 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.62 (29.11.2026)
+
+### Kurzfassung
+- Abtei Nordhain: Engine-Routen führen mittig durch die Tür bei Marshal McBride.
+- Ist das Ziel ein neuer NPC, den nur die Engine anläuft, nennen die Einstiegspunkte die nächsten Ziele.
+- Wildtierausbildung: Liegt eine Fertigkeit im Spielfenster zu weit unten, kann Enter die Liste verlängern (im Spiel noch nicht bestätigt).
+
+### Tür bei Marshal McBride (Engine 18.10)
+Was: Engine-Routen aus dem Raum bei Marshal McBride und hinein führen jetzt über einen Punkt vor und einen hinter der Tür, statt schräg am Türrahmen hängen zu bleiben.
+Wie: SkuNav/EngineRoute.lua (NARROW_DOORS, tNarrowDoors).
+
+### Einstiegspunkte bei neuen NPCs (Engine 18.9)
+Was: Ist das Ziel ein neuer NPC, den nur die Engine anläuft (zum Beispiel Tordrin Sternblade), nennen die Einstiegspunkte nahe Ziele wie Marshal McBride statt weit entfernter Kräuter oder Tiere.
+Wie: SkuNav/EngineRoute.lua (Engine:EntryPoints), SkuNav/Options.lua.
+
+### Wildtierausbildung: Liste verlängern
+Was: Das Spielfenster zeigt nur die obersten Zeilen. Eine neue Fertigkeit darunter ließ sich nicht auswählen. Ihr Eintrag sagt jetzt "Enter verlängert die Liste"; ein zweites Enter wählt die Fertigkeit aus. Nach jedem Lernen kann der Schritt erneut nötig sein. In dieser Version im Spiel noch nicht bestätigt.
+Wie: SkuCore/trainerForever.lua (sicherer Knopf SkuTrainerGrow vergrößert Blizzards Liste, Sku blättert nicht selbst).
+
+### Downloads
+- Sku-Ever-Spielordner.zip: komplett.
+- Sku-Ever-0.62.zip: Ordner Sku.
+- SkuPacks.zip und die SkuEngine-Gruppen: nur die Engine-Nummer ist jetzt 18.10.
+- Der Installer ist unverändert gegenüber 0.61.
+
 ## Sku-Ever 0.61 (29.11.2026)
 
 ### Kurzfassung

@@ -524,7 +524,10 @@ function SkuNav.AddEngineEntryPointsForTargets(aParent, aTargets, aMax)
 	end
 	if #tTargets == 0 then return 0 end
 	table.sort(tTargets, function(a, b) return a.dist < b.dist end)
-	local tPoints = SkuNav.Engine:EntryPoints(aMax or 3)
+	-- [Forever, 29.11.2026] only new NPCs the engine takes over: the nearest targets, those Sku knows included
+	local tNames = {}
+	for _, t in ipairs(tTargets) do tNames[#tNames + 1] = t.name end
+	local tPoints = SkuNav.Engine:EntryPoints(aMax or 3, SkuNav:AllEngineOnly(tNames))
 	for _, tP in ipairs(tPoints) do
 		local tEntry = SkuOptions:InjectMenuItems(aParent, {((Sku.Loc == "deDE") and "Einstiegspunkt " or "Entry point ")..tP.dist..L[";Meter"].."#"..tP.name..";Engine"}, SkuGenericMenuItem)
 		tEntry.dynamic = true

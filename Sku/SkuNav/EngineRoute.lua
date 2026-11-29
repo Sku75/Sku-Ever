@@ -467,14 +467,15 @@ end
 -- that Sku does not cover, the same ones the target lists offer: dungeon entrances, landings, quest givers, ...), at most aMax, one per
 -- name. As the entry points of Sku are the nearest waypoints. Returns {{x, y, name, kind, dist}, ...}, nearest first. (The engine
 -- routes from where the player stands; the entry point only names the place and carries the floor question.)
-function Engine:EntryPoints(aMax)
+function Engine:EntryPoints(aMax, aNearAll)
 	-- [Quest book speed, 15.11.2026] ~65 ms per call and called again for every step through the quest menu: kept for 10 s while the
 	-- player stands on the same spot (the result only depends on the position).
 	local px, py = UnitPosition("player")
 	local tC = self.entryPointsCache
 	-- [Forever, 27.11.2026] at a new NPC the engine takes over there are no Sku entry points: then these stand for them,
 	-- so they are the NEAREST targets, those Sku knows included (else only far crates and wreckage were left, Menethil)
-	local tSpot = (SkuNav.AtEngineOnlySpot and SkuNav:AtEngineOnlySpot()) or false
+	-- [Forever, 29.11.2026] aNearAll: the same where only the TARGETS are such NPCs (no Sku entry points either)
+	local tSpot = aNearAll or (SkuNav.AtEngineOnlySpot and SkuNav:AtEngineOnlySpot()) or false
 	if tC and tC.x == px and tC.y == py and tC.max == aMax and tC.spot == tSpot and (GetTime() - tC.time) < 10 then
 		return tC.list
 	end
@@ -801,6 +802,51 @@ local function tPortalPoint(N, aFrom, aTo)
 	end
 end
 
+-- [Narrow doors, Forever 29.11.2026] The net links nodes diagonally past the frame of some narrow doors; the player collides there
+-- (Northshire Abbey, room of Marshal McBride). A route through such a door goes over two walkable net points, one on each side.
+-- {room = {x, y}, hall = {x, y}, z = height}
+local NARROW_DOORS = {
+	{room = {-8904.5, -160.1}, hall = {-8905.0, -157.7}, z = 82.0},
+}
+local DOOR_REACH, DOOR_HALL, DOOR_CLEAR = 9, 1.0, 4
+local function tNarrowDoors(pts, zs, px, py, pz)
+	for _, d in ipairs(NARROW_DOORS) do
+		local cx, cy = (d.room[1] + d.hall[1]) / 2, (d.room[2] + d.hall[2]) / 2
+		local nx, ny = d.hall[1] - d.room[1], d.hall[2] - d.room[2]
+		local nl = math.sqrt(nx * nx + ny * ny)
+		nx, ny = nx / nl, ny / nl
+		local function side(x, y) return ((x - cx) * nx + (y - cy) * ny) - DOOR_HALL end
+		local function near(x, y) return math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2) end
+		local i, ax, ay, az = 1, px, py, pz
+		while i <= #pts do
+			local bx, by, bz = pts[i][1], pts[i][2], zs[i]
+			local sa, sb = side(ax, ay), side(bx, by)
+			if (sa < 0) ~= (sb < 0) and az and bz and math.abs(az - d.z) <= 3 and math.abs(bz - d.z) <= 3 then
+				local f = sa / (sa - sb)
+				if near(ax + (bx - ax) * f, ay + (by - ay) * f) <= DOOR_REACH then
+					-- drop the points of the route right at the door, then put the two door points in
+					while i > 1 and near(pts[i - 1][1], pts[i - 1][2]) <= DOOR_CLEAR do
+						table.remove(pts, i - 1) table.remove(zs, i - 1) i = i - 1
+					end
+					while i < #pts and near(pts[i][1], pts[i][2]) <= DOOR_CLEAR do
+						table.remove(pts, i) table.remove(zs, i)
+					end
+					local first, second = d.room, d.hall
+					if sa >= 0 then first, second = d.hall, d.room end
+					table.insert(pts, i, {second[1], second[2]}) table.insert(zs, i, d.z)
+					if math.sqrt((px - first[1]) ^ 2 + (py - first[2]) ^ 2) > 1 or i > 1 then
+						table.insert(pts, i, {first[1], first[2]}) table.insert(zs, i, d.z)
+					end
+					tLog("narrow door", math.floor(cx), math.floor(cy))
+					break
+				end
+			end
+			ax, ay, az = bx, by, bz
+			i = i + 1
+		end
+	end
+end
+
 function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 	self.lastSafeDetour = nil
 	if not self:Available() then return nil, "unavailable" end
@@ -950,6 +996,7 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 		end
 	end
 	tRepairStairs(pts, zs)
+	tNarrowDoors(pts, zs, px, py, pz)
 	tLog("route", "length", math.floor(best.length), "points", #pts, "height", pz, how)
 	return pts, nil, best.length, zs
 end
