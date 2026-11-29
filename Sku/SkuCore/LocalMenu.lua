@@ -1277,12 +1277,13 @@ local function tSortBankVisible()
 	return SkuCore:BankIsOpen()
 end
 
--- Bank main (-1), bank bags (5..11) and the reagent bank (-3) can only be moved while
--- the bank UI is open; backpack/bags (0..4) and the keyring (-2) are always reachable
--- through the container API (no need to force the bag frames open anymore).
+-- Bank containers can only be moved while the bank UI is open; everything else is always
+-- reachable through the container API (no need to force the bag frames open anymore).
+-- Which ids are bank differs per client (Forever: 5 is the player's reagent bag), so ask
+-- SkuCore:IsBankContainerId instead of a fixed range.
 local function tSortBagEligible(bag)
 	if tSortNumSlots(bag) <= 0 then return false end
-	if bag == -1 or bag == -3 or (bag >= 5 and bag <= 11) then
+	if SkuCore:IsBankContainerId(bag) then
 		return tSortBankVisible()
 	end
 	return true

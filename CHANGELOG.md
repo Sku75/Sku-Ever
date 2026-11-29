@@ -2,6 +2,25 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.61 (29.11.2026)
+
+### Kurzfassung
+- Behoben: Sortieren und aufräumen funktioniert auch in der Reagenzientasche.
+- Behoben: Beim Beenden einer Route bleiben die Quest-Beacons an.
+
+### Reagenzientasche sortieren
+Was: Sortieren und aufräumen tat in der Reagenzientasche nichts, solange die Bank geschlossen war. Sku hielt die Tasche beim Sortieren für ein Bankfach. Jetzt wird sie wie die anderen Taschen sortiert, auch bei "alle Taschen". Alle Bankfächer werden nur bei offener Bank sortiert. In der Simulation geprüft, im Spiel noch nicht.
+Wie: SkuCore/LocalMenu.lua (tSortBagEligible nutzt SkuCore:IsBankContainerId statt fester Taschennummern).
+
+### Quest-Beacons beim Routenende
+Was: Seit 0.59 löschte das Beenden einer Route auch alle Quest-Beacons, und sie wurden nicht gleich neu angelegt. Jetzt bleiben sie an, gelöscht werden nur die übrigen Beacons. In der Simulation geprüft, im Spiel noch nicht.
+Wie: SkuNav/Core.lua (SelectWP mit leerem Namen).
+
+### Downloads
+- Sku-Ever-Spielordner.zip: komplett.
+- Sku-Ever-0.61.zip: Ordner Sku.
+- SkuPacks.zip, die SkuEngine-Gruppen und der Installer sind unverändert gegenüber 0.60.
+
 ## Sku-Ever 0.60 (28.11.2026)
 
 ### Kurzfassung
