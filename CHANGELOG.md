@@ -2,6 +2,21 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.64 (30.11.2026)
+
+### Kurzfassung
+- Cooldown Manager, Meine Zauber: "bereit" wird nur noch für Zauber angesagt, die du selbst benutzt hast.
+
+### Meine Zauber: falsche Ansage behoben
+Was: Nach Gezielter Schuss kam auch die Ansage für Mehrfachschuss, obwohl er nicht benutzt wurde. Das konnte jeden Zauber treffen, den ein anderer Zauber mitsperrt. Jetzt kommt die Ansage nur für den Zauber, den du gewirkt hast (im Spiel bestätigt). Nach dem Neuladen der Oberfläche wird eine schon laufende Abklingzeit nicht mehr angesagt. Angelegte Gegenstände sind unverändert.
+Wie: SkuCore/spellReady.lua.
+
+### Downloads
+- Sku-Ever-Spielordner.zip: komplett.
+- Sku-Ever-0.64.zip: Ordner Sku.
+- Alle anderen Pakete und der Installer sind unverändert gegenüber 0.63.
+- Wer 0.63 hat: nach dem Update reicht Neuladen.
+
 ## Sku-Ever 0.63 (30.11.2026)
 
 ### Kurzfassung

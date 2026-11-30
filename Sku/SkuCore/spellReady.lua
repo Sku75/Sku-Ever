@@ -5,6 +5,8 @@
 -- client sends no event when a cooldown ends, so the plain flag is polled. Another action can lock a spell for a moment
 -- (a wand shot) without the global cooldown's mark: such a cooldown counts only if the player has just cast the spell,
 -- or it lasts longer than a lockout.
+-- A spell is announced only after the player has cast it: spells can share a cooldown (using one also locks the other),
+-- and a spell that was not used must stay silent.
 -- Idea and these facts: WowVision (retail/monitors/SpellCooldownMonitor.lua), used with the author's permission.
 -- Which spells are watched, and with which sounds, is set in the menu (cooldownManagerForever.lua) and stored through
 -- AuraEnd's settings under the state "ready". Not covered: items that are only known as a cooldown category (potions).
@@ -21,6 +23,8 @@ local LOCKOUT_SECONDS = 2
 local gState = {}
 local gTicker = nil
 local gSlotByLabel = nil
+-- spells the player has cast and whose cooldown is not announced yet; kept over loading screens
+local gUsed = {}
 
 local function tSlotOf(aName)
 	if not gSlotByLabel then
@@ -84,10 +88,16 @@ local function tEvaluate(aName)
 		end
 	end
 
+	-- equipped items have no cast of their own to go by
+	if tCooling and not gUsed[aName] and not tSlotOf(aName) then
+		tCooling = false
+	end
+
 	local tWas = tState.cooling
 	tState.cooling = tCooling and true or false
 	if tWas and not tState.cooling then
 		tState.castAt, tState.since = nil, nil
+		gUsed[aName] = nil
 		SkuCore.AuraEnd:Announce(aName, "ready")
 	end
 end
@@ -117,6 +127,7 @@ local function tOnEvent(_, aEvent, aUnit, _, aSpellId)
 		-- only noted: whether this is more than the global cooldown says the cooldown event
 		if tName and tWatched()[tName] then
 			tStateOf(tName).castAt = GetTime()
+			gUsed[tName] = true
 		end
 		return
 	end
