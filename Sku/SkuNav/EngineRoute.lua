@@ -805,8 +805,11 @@ end
 -- [Narrow doors, Forever 29.11.2026] The net links nodes diagonally past the frame of some narrow doors; the player collides there
 -- (Northshire Abbey, room of Marshal McBride). A route through such a door goes over two walkable net points, one on each side.
 -- {room = {x, y}, hall = {x, y}, z = height}
+-- Stormwind, bow and arrow vendor (29.11.2026): a straight barrier the net does not know, passable only at its end. There the side of a
+-- point is decided by the line of the logged collisions: edge = {x1, y1, x2, y2}, room = everything above (line - behind).
 local NARROW_DOORS = {
 	{room = {-8904.5, -160.1}, hall = {-8905.0, -157.7}, z = 82.0},
+	{room = {-8799.1, 709.6}, hall = {-8799.1, 706.8}, z = 103.2, edge = {-8798.5, 709.0, -8791.5, 708.3}, behind = 0.25},
 }
 local DOOR_REACH, DOOR_HALL, DOOR_CLEAR = 9, 1.0, 4
 local function tNarrowDoors(pts, zs, px, py, pz)
@@ -815,7 +818,11 @@ local function tNarrowDoors(pts, zs, px, py, pz)
 		local nx, ny = d.hall[1] - d.room[1], d.hall[2] - d.room[2]
 		local nl = math.sqrt(nx * nx + ny * ny)
 		nx, ny = nx / nl, ny / nl
-		local function side(x, y) return ((x - cx) * nx + (y - cy) * ny) - DOOR_HALL end
+		local function side(x, y)
+			local e = d.edge
+			if e then return (e[2] + (x - e[1]) * (e[4] - e[2]) / (e[3] - e[1]) - d.behind) - y end
+			return ((x - cx) * nx + (y - cy) * ny) - DOOR_HALL
+		end
 		local function near(x, y) return math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2) end
 		local i, ax, ay, az = 1, px, py, pz
 		while i <= #pts do

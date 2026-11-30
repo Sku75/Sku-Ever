@@ -2,6 +2,53 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.63 (30.11.2026)
+
+### Kurzfassung
+- Cooldown Manager: neues Menü mit Meine Auren, Aura hinzufügen, Meine Zauber und Meine Gegenstände.
+- Neue Ansage: Ein Gruppenmitglied hat deinen Buff verloren (außerhalb des Kampfes, mit Gruppennummer).
+- Neue Ansage: Dein Heilzauber über Zeit ist im Kampf auf einem Gruppenmitglied weg.
+- Wildtierausbildung: Fehler aus 0.62 behoben, Lernen klappt wieder.
+- Sturmwind: bessere Engine-Route beim Pfeil- und Bogenhändler.
+- Die neuen Ansagen sind neu und noch wenig im Spiel getestet.
+
+### Cooldown Manager: neues Menü
+Was:
+- Meine Auren: die Auren, die du überwachst (nur gelernte). Je Aura wählbar: Ansage wenn weg, Ansage wenn aktiv, Nicht mehr überwachen.
+- Aura hinzufügen: neue Aura aufnehmen, gelernte zuerst. Ansagen und Töne lassen sich dabei gleich einstellen.
+- Meine Zauber: Ansage, wenn ein Zauber wieder bereit ist.
+- Meine Gegenstände: Ansage, wenn ein Buff von Essen, Elixier oder Fläschchen weg ist; Ansage, wenn ein Trank wieder bereit ist (anfangs aus); angelegte Gegenstände mit Abklingzeit.
+- Je Ansage sind mehrere Töne wählbar, dazu auf Wunsch der Name.
+- "Oberfläche neu laden" steht immer als letzter Eintrag.
+- Kein falsches "fehlt" mehr, wenn das Spiel die Anzeige gerade ausblendet.
+- Die erste Änderung öffnet nicht mehr das Umbenennen-Fenster des Spiels, das alle Tasten festhielt.
+- Der Cooldown Manager wird für jeden Charakter einmal selbst eingeschaltet.
+
+Wie: SkuCore/cooldownManagerForever.lua, auraEnd.lua, neu spellReady.lua und itemWatch.lua. Meine Zauber nutzt Ideen aus WowVision, mit Erlaubnis.
+
+### Gruppenbuff-Ansage (neu)
+Was: Verliert ein Gruppenmitglied einen Buff von dir, der eine Minute oder länger hält, sagt Sku zum Beispiel den Namen des Buffs, "fehlt bei" und die Gruppennummer. Nur eigene Buffs, nur außerhalb des Kampfes; läuft er im Kampf aus, kommt die Meldung danach. Von Anfang an an, abschaltbar unter Einstellungen, Module.
+Wie: neu SkuCore/groupBuffs.lua.
+
+### HoT-Ansage (neu)
+Was: Ist im Kampf Verjüngung, Nachwachsen, Erneuerung oder Machtwort: Schild von dir auf einem Gruppenmitglied weg, sagt Sku den Zauber, "weg" und die Gruppennummer. Auf dir selbst bleibt sie still, wenn Meine Auren denselben Zauber schon meldet. Das Spiel verrät im Kampf nur die Anzahl deiner Auren; welcher Zauber weg ist, leitet Sku aus deinen Zaubern ab. Von Anfang an an, abschaltbar unter Einstellungen, Module.
+Wie: neu SkuCore/hotWatch.lua. Idee zum Zählen im Kampf aus WowVision, mit Erlaubnis.
+
+### Wildtierausbildung: Fehler aus 0.62 behoben
+Was: Das Verlängern der Liste aus 0.62 konnte das Lernen sperren. Es ist wieder entfernt, Lernen klappt (im Spiel bestätigt). Eine Fertigkeit, die im Spielfenster zu weit unten liegt, lässt sich damit wie vor 0.62 nicht auswählen.
+Wie: SkuCore/trainerForever.lua.
+
+### Sturmwind: Pfeil- und Bogenhändler (Engine 18.11)
+Was: Engine-Routen führen dort durch den Durchlass.
+Wie: SkuNav/EngineRoute.lua.
+
+### Downloads
+- Sku-Ever-Spielordner.zip: komplett.
+- Sku-Ever-0.63.zip: Ordner Sku.
+- SkuPacks.zip und die SkuEngine-Gruppen: nur die Engine-Nummer ist jetzt 18.11.
+- Der Installer ist unverändert gegenüber 0.62.
+- Nach dem Update das Spiel ganz neu starten.
+
 ## Sku-Ever 0.62 (29.11.2026)
 
 ### Kurzfassung

@@ -101,6 +101,24 @@ local function tRowFor(aSkillIndex)
 	end)
 end
 
+---------------------------------------------------------------------------------------------------------------------------------------
+-- Read-only log line: which rows of Blizzard's pet list are built and whether Blizzard's values in them are still secure
+-- (a tainted row makes the game refuse Learn). [29.11.2026]
+local function tPetRowReport(aWhen)
+	local tParts = {}
+	for i = 1, GetNumTrainerServices() or 0 do
+		local tRow = tRowFor(i)
+		if tRow then
+			local tSecure, tBy = issecurevariable(tRow, "displayIndex")
+			tParts[#tParts + 1] = i .. (tSecure and " sicher" or (" TAINT:" .. tostring(tBy)))
+		end
+	end
+	local tSecure, tBy = issecurevariable(ClassTrainerFrame, "selectedService")
+	dprint("trainerRows", aWhen, "auswahl", tostring(ClassTrainerFrame.selectedService),
+		tSecure and "sicher" or ("TAINT:" .. tostring(tBy)), "zeilen", table.concat(tParts, ", "))
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
 -- Blizzard's list is a scroll box that builds only the rows in view. Returns true when it is longer than its window.
 local function tListScrolls()
 	local tBox = ClassTrainerFrame.ScrollBox
@@ -249,81 +267,6 @@ local function tHookSelection()
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
--- Beast training: the window builds only the rows that fit into its fixed height, the pet's known ranks (reported as
--- "available") fill them, and the new ranks below get no row. Scrolling from Sku taints the rows and Learn is refused.
--- So a secure handler makes Blizzard's list tall enough for all services: the size change runs in the restricted
--- (secure) environment and Blizzard builds the rows itself. Blizzard sets the old height again on every list update,
--- the entry then offers the step again. [29.11.2026]
-local GROW_NAME = "SkuTrainerGrow"
-local tGrowButton
-
--- Writes to the log which rows are built and whether Blizzard's values in them are still secure.
-local function tPetRowReport(aWhen)
-	local tParts = {}
-	for i = 1, GetNumTrainerServices() or 0 do
-		local tRow = tRowFor(i)
-		if tRow then
-			local tSecure, tBy = issecurevariable(tRow, "displayIndex")
-			tParts[#tParts + 1] = i .. (tSecure and " sicher" or (" TAINT:" .. tostring(tBy)))
-		else
-			tParts[#tParts + 1] = i .. " fehlt"
-		end
-	end
-	local tSecure, tBy = issecurevariable(ClassTrainerFrame, "selectedService")
-	dprint("trainerGrow", aWhen, "hoehe", tostring(ClassTrainerFrame.ScrollBox:GetHeight()),
-		"auswahl", tostring(ClassTrainerFrame.selectedService), tSecure and "sicher" or ("TAINT:" .. tostring(tBy)),
-		"zeilen", table.concat(tParts, ", "))
-end
-
--- Runs after the secure click: rebuild the menu, move the Enter binding to the row and say what happened.
-local function tAfterGrow()
-	local tPos = SkuOptions.currentMenuPosition
-	local tIdent = tPos and tPos.skuIdentity
-	C_Timer.After(0.2, function()
-		if not ClassTrainerFrame:IsVisible() then return end
-		tPetRowReport("nach Verlaengern")
-		SkuCore:RefreshWindowMenuQuietly()
-		C_Timer.After(0.5, function()
-			if not ClassTrainerFrame:IsVisible() then return end
-			local tNow = SkuOptions.currentMenuPosition
-			if not (tNow and tIdent and tNow.skuIdentity == tIdent) then return end
-			-- OnEnter sets up the secure Enter binding of the rebuilt entry
-			if tNow.OnEnter then tNow:OnEnter() end
-			if tNow.directClickButton == GROW_NAME then
-				tSay(Sku.deEn("Verlängern hat nicht geklappt", "making the list longer failed", "l'agrandissement a échoué"))
-			else
-				tSay(Sku.deEn("Liste verlängert, noch einmal Enter zum Auswählen", "list is longer now, press Enter again to choose",
-					"liste agrandie, Entrée à nouveau pour choisir"))
-			end
-		end)
-	end)
-end
-
--- The named secure button for Enter (nil in combat or when the game refuses the reference).
-local function tPetGrowButton()
-	if InCombatLockdown() or not ClassTrainerFrame.ScrollBox then return nil end
-	if not tGrowButton then
-		local tButton = CreateFrame("Button", GROW_NAME, UIParent, "SecureHandlerClickTemplate")
-		tButton:RegisterForClicks("AnyDown")
-		tButton:SetAttribute("_onclick", [=[
-			local box = self:GetFrameRef("box")
-			local height = self:GetAttribute("boxheight")
-			if box and height then box:SetHeight(height) end
-		]=])
-		tButton:SetScript("PostClick", tAfterGrow)
-		tGrowButton = tButton
-	end
-	local tOk, tError = pcall(SecureHandlerSetFrameRef, tGrowButton, "box", ClassTrainerFrame.ScrollBox)
-	if not tOk then
-		dprint("trainerGrow", "SetFrameRef abgelehnt", tostring(tError))
-		return nil
-	end
-	-- one row more than there are services covers the list's padding
-	tGrowButton:SetAttribute("boxheight", ((GetNumTrainerServices() or 0) + 1) * (CLASS_TRAINER_SKILL_HEIGHT or 47))
-	return tGrowButton
-end
-
----------------------------------------------------------------------------------------------------------------------------------------
 -- Says whether the skill was learned, after checking the result (the server answers asynchronously).
 local tErrorFrame, tLastError
 local LEARN_IDENTITY = "frame:ClassTrainerTrainButton"
@@ -452,6 +395,7 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 	local tNum = GetNumTrainerServices() or 0
 	local tSelectedIndex = tSelectedIndex()
 	tLearnLabel = nil
+	if tIsPet and not tOpenAt then tPetRowReport("beim Oeffnen") end
 	tOpenAt = tOpenAt or GetTime()
 	if not ClassTrainerFrame.skuOnHideHooked then
 		ClassTrainerFrame.skuOnHideHooked = true
@@ -550,17 +494,11 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 			local tSelectable = tState == "available" and not tKnownSkill and not tNeedLevel
 			local tRow = tSelectable and tRowFor(i) or nil
 			-- beast training: a row that is off screen is not used (the list only shows learnable skills, see ApplyTrainerFilters)
-			-- beast training: no scrolling from Sku (it taints the row, Learn is refused): a skill below the window's edge
-			-- offers to make the list longer (secure handler, see tPetGrowButton)
-			local tGrow
+			-- beast training: no scrolling from Sku (it taints the row, Learn is refused): a skill below the window's edge says so
+			local tViaScroll = false
 			if tIsPet and tSelectable and not tRow then
-				tGrow = tPetGrowButton()
-				if tGrow then
-					tLabel = tLabel .. ", " .. Sku.deEn("Enter verlängert die Liste", "Enter makes the list longer", "Entrée agrandit la liste")
-				else
-					tLabel = tLabel .. ", " .. Sku.deEn("kann hier nicht ausgewählt werden, im Spielfenster zu weit unten",
-						"cannot be chosen here, too far down in the game window", "ne peut pas être choisi ici, trop bas dans la fenêtre")
-				end
+				tLabel = tLabel .. ", " .. Sku.deEn("kann hier nicht ausgewählt werden, im Spielfenster zu weit unten",
+					"cannot be chosen here, too far down in the game window", "ne peut pas être choisi ici, trop bas dans la fenêtre")
 				dprint("trainerRow", "tier ohne Zeile", "index", i, "name", tostring(tName), tostring(tRankText),
 					"braucht", tostring(tLevel), "hat", tostring(UnitLevel("pet")))
 			elseif tSelectable and not tRow then
@@ -582,12 +520,7 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 				textFull = table.concat(tParts, "\r\n"),
 				childs = {},
 			}
-			if tGrow then
-				tEntry.directAction = true
-				tEntry.noMenuNumbers = true
-				tEntry.directClickButton = GROW_NAME
-				tEntry.func = function() end
-			elseif tRow then
+			if tRow or tViaScroll then
 				-- Choosing = Enter bound straight to Blizzard's row (directClickButton). A secure click would hand
 				-- the row the name of the menu key ("ENTER"), but the row only answers to "LeftButton". The binding
 				-- needs a real named button, a global alias of the unnamed row never receives it, so a named secure
