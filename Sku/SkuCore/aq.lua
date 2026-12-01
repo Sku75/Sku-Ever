@@ -908,6 +908,7 @@ end
 -- number; if it arrives as a secret value (or not at all), it is worked out
 -- from the time since the bar started and the bar's speed, so the announcement
 -- keeps running either way. A bar that fills again (surfacing) is silent.
+-- Feign death is the exception to the 6 seconds: 100, 90, 80 ... 0 (every 10 percent).
 local MIRROR_INTERVAL = 6
 local MIRROR_LABELS = {
 	BREATH = Sku.deEn("Atem", "Breath", "Respiration"),
@@ -916,6 +917,9 @@ local MIRROR_LABELS = {
 }
 -- Breath under water lasts a minute when the game does not say otherwise.
 local MIRROR_DEFAULT_MAX = 60000
+-- Feign death holds for six minutes.
+local MIRROR_FEIGN_MAX = 360000
+local MIRROR_FEIGN_STEP = 10
 
 local function tMirrorPlain(aValue)
 	if type(aValue) ~= "number" then return nil end
@@ -925,7 +929,7 @@ end
 
 -- The fill in percent, 0..100.
 local function tMirrorPercent(v)
-	local tMax = v.maxMs or MIRROR_DEFAULT_MAX
+	local tMax = v.maxMs or (v.name == "FEIGNDEATH" and MIRROR_FEIGN_MAX) or MIRROR_DEFAULT_MAX
 	local tProgress
 	if GetMirrorTimerProgress then
 		local ok, p = pcall(GetMirrorTimerProgress, v.name)
@@ -946,7 +950,17 @@ function Aq:MirrorBarsTick()
 	local tNow = GetTime()
 	for _, v in pairs(SkuCore.aq.mirrorBars) do
 		-- BREATH is announced from the character status (SkuCore:AnnounceBreath).
-		if v.name ~= "BREATH" and v.draining and not v.paused and not v.done and tNow >= v.nextAt then
+		if v.name == "FEIGNDEATH" then
+			-- spoken at once and then each time the next lower 10 percent step is reached
+			local tPct = v.draining and not v.paused and tMirrorPercent(v)
+			if tPct then
+				local tStep = math.ceil(tPct / MIRROR_FEIGN_STEP) * MIRROR_FEIGN_STEP
+				if not v.lastStep or tStep < v.lastStep then
+					v.lastStep = tStep
+					SkuOptions.Voice:OutputStringBTtts(v.label .. " " .. tStep, false, true, 0.2)
+				end
+			end
+		elseif v.name ~= "BREATH" and v.draining and not v.paused and not v.done and tNow >= v.nextAt then
 			v.nextAt = v.nextAt + MIRROR_INTERVAL
 			local tPct = tMirrorPercent(v)
 			if tPct then
@@ -1010,6 +1024,28 @@ function Aq:MIRROR_TIMER_PAUSE(eventName, timerName, pause)
 		v.paused = true
 		v.pausedAt = GetTime()
 	end
+end
+
+-- WoW Forever: the health and power monitor (and with it its events and its OnUpdate) is not
+-- armed there (Aq:OnEnable), so the timer bars have their own driver, like the breath
+-- announcement independent of that monitor.
+if Sku.isForever then
+	local tElapsed = 0
+	local tMirrorFrame = CreateFrame("Frame")
+	tMirrorFrame:RegisterEvent("MIRROR_TIMER_START")
+	tMirrorFrame:RegisterEvent("MIRROR_TIMER_STOP")
+	tMirrorFrame:RegisterEvent("MIRROR_TIMER_PAUSE")
+	tMirrorFrame:SetScript("OnEvent", function(self, aEvent, ...)
+		Aq[aEvent](Aq, aEvent, ...)
+	end)
+	tMirrorFrame:SetScript("OnUpdate", function(self, aElapsed)
+		tElapsed = tElapsed + aElapsed
+		if tElapsed < 0.2 then return end
+		tElapsed = 0
+		if next(SkuCore.aq.mirrorBars) then
+			Aq:MirrorBarsTick()
+		end
+	end)
 end
 
 --global

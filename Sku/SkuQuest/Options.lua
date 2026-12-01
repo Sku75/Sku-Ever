@@ -2537,6 +2537,25 @@ local tDifficultyColors = {
 	QuestDifficulty_Impossible = L["Red"],
 }
 
+-- WoW: Forever: group quests get their kind behind the title in "Aktuelle Quests", with the same
+-- rules and game texts as Blizzard's quest log (QuestUtilsOverrides: tag ID, IsEliteQuest).
+local function ForeverGroupQuestSuffix(aQuestID)
+	if not Sku.isForever or not aQuestID then
+		return ""
+	end
+	local tConsts = Constants.QuestConsts
+	local tTagInfo = C_QuestLog.GetQuestTagInfo(aQuestID)
+	local tTagID = tTagInfo and tTagInfo.tagID
+	if tTagID == tConsts.QUEST_INFO_DUNGEON_ID then
+		return " ("..CALENDAR_TYPE_DUNGEON..")"
+	elseif tTagID == tConsts.QUEST_INFO_RAID_ID then
+		return " ("..RAID..")"
+	elseif tTagID == tConsts.QUEST_INFO_ELITE_ID or C_QuestLog.IsEliteQuest(aQuestID) then
+		return " ("..ELITE..")"
+	end
+	return ""
+end
+
 function SkuQuest:MenuBuilder(aParentEntry)
 	local tSpecs = {}
 
@@ -2590,7 +2609,7 @@ function SkuQuest:MenuBuilder(aParentEntry)
 				end
 				if isHeader == false then
 					-- Forever reads the quest by its quest ID, the other clients by the index in the quest log
-					tQuestsByHeader[tHeader][tAddTitle..title..tDifficultyTitle] = Sku.isForever and questID or questLogID
+					tQuestsByHeader[tHeader][tAddTitle..title..ForeverGroupQuestSuffix(questID)..tDifficultyTitle] = Sku.isForever and questID or questLogID
 				else
 					tQuestsByHeader[title] = {}
 					tHeader = title

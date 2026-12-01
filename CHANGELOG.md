@@ -2,6 +2,27 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.66 (01.12.2026)
+
+### Kurzfassung
+- Questbuch: Gruppenquests sind unter "Aktuelle Quests" am Titel erkennbar, mit dem Zusatz (Elite), (Dungeon) oder (Schlachtzug).
+- Jäger: Beim Totstellen sagt Sku die verbleibende Zeit an, "Totstellen 100", dann 90, 80 und so weiter bis 0.
+- Die Ansage für Erschöpfung in tiefem Wasser läuft wieder.
+- Im Spiel getestet sind der Elite-Zusatz und die ersten Totstellen-Ansagen (100 und 90). Die Erschöpfungs-Ansage ist noch ungetestet.
+
+### Questbuch: Gruppenquests am Titel
+Was: Unter "Aktuelle Quests" steht hinter dem Titel, ob es eine Elite-, Dungeon- oder Schlachtzugsquest ist. Erkennung und Wörter wie im Questbuch des Spiels.
+Wie: SkuQuest/Options.lua. Nur unter Forever aktiv.
+
+### Totstellen und Erschöpfung
+Was: Die Zeitbalken-Ansagen wurden unter Forever nie gestartet, weil sie am dort abgeschalteten Lebens- und Energiemonitor hingen. Sie laufen jetzt unabhängig davon. Totstellen: sofort 100, dann alle 10 Prozent (etwa alle 36 Sekunden) bis 0; nach dem Aufstehen ist Ruhe. Erschöpfung: alle 6 Sekunden.
+Wie: SkuCore/aq.lua. Der neue Antrieb ist nur unter Forever aktiv.
+
+### Downloads
+- Sku-Ever-0.66.zip und Sku-Ever-Spielordner.zip sind neu.
+- Installer, SkuPacks.zip und die SkuEngine-ZIPs sind unverändert gegenüber 0.65.
+- Nach dem Update reicht Neuladen.
+
 ## Sku-Ever 0.65 (01.12.2026)
 
 ### Kurzfassung
