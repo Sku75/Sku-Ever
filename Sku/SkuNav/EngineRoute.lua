@@ -42,6 +42,45 @@ local tIndexLoaded
 local tGrids = {}
 local tLoadTried = {}
 local tLastZ
+-- [Walked height, Forever 01.12.2026] The game gives no height. Outside the wv areas the last known height is now carried ONLY along
+-- ground the player really walks: every step it moves to the floor of the map that continues the one before (stairs, ramps). Where
+-- that chain breaks (teleport, flight, loading screen, a way the map has no continuing floor for) it is FORGOTTEN and the floor
+-- question comes, instead of an old value picking a floor elsewhere (Booty Bay tavern, floors 16/23/28: routes into the walls).
+-- It starts again where the map has exactly one floor, by a floor the player picks, along an engine route and at an NPC talk.
+local WALK_JUMP_YD = 15    -- farther between two looks = not walked
+local WALK_TOL = 2.5       -- yd of height a continuing floor may differ, plus WALK_SLOPE per yd walked, at most WALK_TOL_MAX
+local WALK_SLOPE = 1.0
+local WALK_TOL_MAX = 3.5
+local WALK_LOST_YD = 3     -- yd walked over floors that do not continue the height: forgotten
+local WALK_HOLE_YD = 8     -- yd walked where the map has no floor at all: forgotten
+local WALK_FOUND_YD = 1    -- yd walked with exactly one floor: that is the height
+local tWalk = {one = 0, set = {}}   -- set: the floors the player may be on, each {z =, miss =}; tLastZ only where there is ONE
+-- [Route beside walking, Forever 01.12.2026] While an engine route is followed its height (tWalk.route) only DECIDES among the
+-- floors the walk allows; it never removes one. Walking beside or under a stair the route takes, the other floor stays possible.
+local function tHasFloor(z)
+	if #tWalk.set == 0 then return true end
+	for _, h in ipairs(tWalk.set) do
+		if math.abs(h.z - z) <= 3 then return true end
+	end
+	return false
+end
+local function tCurrent()
+	if tWalk.route and tHasFloor(tWalk.route) then
+		tLastZ = tWalk.route
+	else
+		tLastZ = (#tWalk.set == 1) and tWalk.set[1].z or nil
+	end
+end
+local function tSetLastZ(z, x, y)
+	tLastZ = z
+	tWalk.x, tWalk.y = x, y
+	tWalk.set = {{z = z, miss = 0}}
+	tWalk.route = nil
+end
+local function tForgetZ()
+	tLastZ = nil
+	tWalk.one, tWalk.set, tWalk.route = 0, {}, nil
+end
 
 local function tNet()
 	return _G.WowVisionNavigationNavNetwork
@@ -387,7 +426,7 @@ function Engine:PlayerHeight(x, y, aGroup)
 		if #layers > 0 and z - layers[#layers] <= 2 then layers[#layers] = (layers[#layers] + z) / 2 else layers[#layers + 1] = z end
 	end
 	if #layers == 1 then
-		tLastZ = layers[1]
+		tSetLastZ(layers[1], x, y)
 		return layers[1], "clear"
 	end
 	-- [WV-only areas, 16.11.2026] as WV does (ReadMe, "Bind the start"): where the height is unknown and floors are stacked, the RUNNING
@@ -403,11 +442,13 @@ function Engine:PlayerHeight(x, y, aGroup)
 				if not bd or dz < bd then best, bd = z, dz end
 			end
 			if bd <= 6 then
-				tLastZ = best
+				tSetLastZ(best, x, y)
 				return best, "route"
 			end
 		end
 	end
+	-- not walked to here (a jump the ticker has not seen yet): the old height says nothing
+	if tLastZ and tWalk.x and not tWvAt(aGroup, x, y) and (tWalk.x - x) ^ 2 + (tWalk.y - y) ^ 2 > WALK_JUMP_YD ^ 2 then tForgetZ() end
 	if #layers > 1 and tLastZ then
 		local best, bd
 		for _, z in ipairs(layers) do
@@ -415,7 +456,6 @@ function Engine:PlayerHeight(x, y, aGroup)
 			if not bd or dz < bd then best, bd = z, dz end
 		end
 		if bd <= 6 then
-			tLastZ = best
 			return best, "last"
 		end
 	end
@@ -449,6 +489,89 @@ local function tRoutesAgree(N, aR1, aR2)
 		if not ok then return false end
 	end
 	return true
+end
+
+-- one look of the walked height (ticker, see below)
+function Engine:WalkHeight()
+	if not self:Available() then return end
+	local px, py, _, map = UnitPosition("player")
+	if type(px) ~= "number" or type(py) ~= "number" or (UnitOnTaxi and UnitOnTaxi("player")) then
+		if tWalk.x then tForgetZ() tWalk.x = nil end
+		return
+	end
+	local step = tWalk.x and math.sqrt((px - tWalk.x) ^ 2 + (py - tWalk.y) ^ 2)
+	local jumped = step and (step > WALK_JUMP_YD or (tWalk.map and map ~= tWalk.map))
+	tWalk.map = map
+	if step and not jumped and step < 0.3 then return end
+	local group = tGroupOf(px, py)   -- sets the player's continent for the zone boxes, loads nothing
+	tWalk.x, tWalk.y = px, py
+	if tWvAt(group, px, py) then return end   -- wv areas keep their own rules (as WowVision)
+	if jumped then tForgetZ() return end
+	if not step then return end
+	local N = tNet()
+	local loaded = true   -- the walked height never decodes a zone itself (no hitch while walking): only zones already there
+	for _, id in ipairs(N.ZonesForPoint(px, py) or {}) do
+		if not (N.zones and N.zones[id]) and type(_G.WVN7) == "table" and _G.WVN7[id] then loaded = false end
+	end
+	local bands = {}
+	if group and loaded and tHasData(group) then bands = tFloorBands(N, px, py) end
+	if #tWalk.set > 0 then
+		-- every floor the player may be on goes on to EVERY floor of the map that continues it: on a stair over a floor both stay
+		-- possible, and with two possible floors nothing is guessed (the floor question comes)
+		local new = {}
+		local function add(z, miss)
+			for _, h in ipairs(new) do
+				if math.abs(h.z - z) <= 2 then
+					if miss < h.miss then h.z, h.miss = z, miss end
+					return
+				end
+			end
+			new[#new + 1] = {z = z, miss = miss}
+		end
+		for _, h in ipairs(tWalk.set) do
+			local tol = math.min(WALK_TOL_MAX, WALK_TOL + WALK_SLOPE * (step + h.miss))
+			local found = false
+			for _, b in ipairs(bands) do
+				if math.max(b.zMin - h.z, 0, h.z - b.zMax) <= tol then
+					found = true
+					add((b.zMin + b.zMax) / 2, 0)
+				end
+			end
+			if not found and h.miss + step <= (#bands > 0 and WALK_LOST_YD or WALK_HOLE_YD) then add(h.z, h.miss + step) end
+		end
+		tWalk.set = new
+		tCurrent()
+		if #new > 0 then return end
+		tLog("walked height lost", px, py)
+		tWalk.one = 0
+	end
+	local lo, hi
+	local one = #bands > 0
+	for _, b in ipairs(bands) do   -- sorted by zMin; bands at most 2 yd apart are one floor
+		if not lo then
+			lo, hi = b.zMin, b.zMax
+		elseif b.zMin - hi > 2 then
+			one = false
+			break
+		else
+			hi = math.max(hi, b.zMax)
+		end
+	end
+	if one and hi - lo <= 12 then
+		tWalk.one = tWalk.one + step
+		if tWalk.one >= WALK_FOUND_YD then tSetLastZ((lo + hi) / 2, px, py) end
+	else
+		tWalk.one = 0
+	end
+end
+
+if Sku.isForever and C_Timer and C_Timer.NewTicker then
+	C_Timer.NewTicker(0.2, function() Engine:WalkHeight() end)
+end
+
+-- the walked height as it is (tests, debug log)
+function Engine:WalkedZ()
+	return tLastZ
 end
 
 -- The floors the player could stand on right now, lowest first, when the height is unclear (several floors at the position and none
@@ -625,6 +748,117 @@ local function tCatalogTargetFor(aGroup, aTx, aTy, aName)
 		end
 	end
 	return tBest
+end
+
+-- [Floor names, Forever 01.12.2026] A player who does not know the floor knows who stands near: the nearest NPC of the catalog
+-- (one fixed floor, at most NAME_YD away) on the floor z, or nil.
+local NAME_YD = 30
+local NAME_KINDS = {"H\195\164ndler", "h\195\164ndler", "Questgeber", "Gastwirt", "lehrer", "meister", "Vendor", "Quest giver", "Innkeeper", "Trainer", "Banker"}
+function Engine:FloorName(z)
+	if not self:Available() then return nil end
+	local px, py = UnitPosition("player")
+	if type(px) ~= "number" or type(py) ~= "number" then return nil end
+	local tGroup = tPlayerGroupAt(px, py)
+	if not tGroup then return nil end
+	tEnsureExtras(tGroup)
+	local tNear = {}
+	for _, t in ipairs(_G.SkuEngineTargets and _G.SkuEngineTargets[tGroup.key] or {}) do
+		local d = (t[1] - px) ^ 2 + (t[2] - py) ^ 2
+		if d <= NAME_YD ^ 2 then tNear[#tNear + 1] = {t = t, d = d} end
+	end
+	table.sort(tNear, function(a, b) return a.d < b.d end)
+	for _, n in ipairs(tNear) do
+		local t = n.t
+		-- only people one can talk to (their kind says so), no objects, monsters or places
+		local tKind = tostring(t[5] or "") .. ";" .. tostring(t[6] or "")
+		local tPerson = false
+		for _, k in ipairs(NAME_KINDS) do
+			if tKind:find(k, 1, true) then tPerson = true break end
+		end
+		if tPerson then
+			local tNodes = tNodesAt(tGroup, t[1], t[2])
+			if #tNodes == 1 and math.abs(tNodes[1].z - z) <= 2.5 then
+				local tName = (Sku.Loc == "deDE") and t[3] or t[4]
+				return (tName:gsub("%s*%(.*$", ""))
+			end
+		end
+	end
+	return nil
+end
+
+-- [Height anchor, Forever 01.12.2026] Whoever talks to an NPC stands on its floor. A talk window of an NPC of the catalog that has
+-- exactly ONE fixed node (one floor) sets the last known height. Returns the height, or nil when the NPC says nothing about it.
+local TALK_YD = 10
+function Engine:AnchorAtNpc(aName)
+	if not self:Available() or type(aName) ~= "string" or aName == "" then return nil end
+	local px, py = UnitPosition("player")
+	if type(px) ~= "number" or type(py) ~= "number" then return nil end
+	local tGroup = tPlayerGroupAt(px, py)
+	if not tGroup then return nil end
+	tEnsureExtras(tGroup)
+	local tKey = tSnapNorm(aName)
+	local tBest, tBestD
+	for _, t in ipairs(_G.SkuEngineTargets and _G.SkuEngineTargets[tGroup.key] or {}) do
+		local d = (t[1] - px) ^ 2 + (t[2] - py) ^ 2
+		if d <= TALK_YD ^ 2 and (not tBestD or d < tBestD) then
+			for _, tCat in ipairs({t[3], t[4]}) do
+				local tBase = string.match(tCat, "^(.-)%s*%(")
+				if tSnapNorm(tCat) == tKey or (tBase and tSnapNorm(tBase) == tKey) then
+					tBest, tBestD = t, d
+					break
+				end
+			end
+		end
+	end
+	if not tBest then return nil end
+	local tNodes = tNodesAt(tGroup, tBest[1], tBest[2])
+	if #tNodes ~= 1 then return nil end
+	local z = tNodes[1].z
+	-- the player's floor: the one of the map at his position NEAREST to the node (none within 3 yd: the NPC says nothing)
+	local tFloor, tOff
+	for _, band in ipairs(tFloorBands(tNet(), px, py)) do
+		local tMid = (band.zMin + band.zMax) / 2
+		if z >= band.zMin - 3 and z <= band.zMax + 3 and (not tOff or math.abs(tMid - z) < tOff) then
+			tFloor, tOff = tMid, math.abs(tMid - z)
+		end
+	end
+	if not tFloor then return nil end
+	tSetLastZ(tFloor, px, py)
+	self.mutedRoute = self.lastRoute
+	tLog("height anchor npc", aName, tFloor)
+	return tFloor
+end
+
+-- Is the target at (x, y) clearly on ANOTHER floor than the player? false whenever either height is not known.
+local OTHER_FLOOR_YD = 4
+function Engine:OnOtherFloor(x, y, aName)
+	if not self:Available() or type(x) ~= "number" then return false end
+	local px, py = UnitPosition("player")
+	if type(px) ~= "number" or type(py) ~= "number" then return false end
+	local tGroup = tPlayerGroupAt(px, py)
+	if not tGroup then return false end
+	local pz = self:PlayerHeight(px, py, tGroup)
+	if not pz then return false end
+	local tCat = tCatalogTargetFor(tGroup, x, y, aName)
+	if not tCat then return false end
+	local tNodes = tNodesAt(tGroup, tCat[1], tCat[2])
+	for _, n in ipairs(tNodes) do
+		if math.abs(n.z - pz) <= OTHER_FLOOR_YD then return false end
+	end
+	return #tNodes > 0
+end
+
+if Sku.isForever and CreateFrame then
+	local tTalkFrame = CreateFrame("Frame")
+	for _, tEvent in ipairs({"GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "MERCHANT_SHOW", "TRAINER_SHOW"}) do
+		tTalkFrame:RegisterEvent(tEvent)
+	end
+	tTalkFrame:SetScript("OnEvent", function()
+		if InCombatLockdown and InCombatLockdown() then return end
+		local tName = UnitName("npc")
+		if Sku.IsSecret and Sku.IsSecret(tName) then return end
+		Engine:AnchorAtNpc(tName)
+	end)
 end
 
 -- Engine route from the player's position to a target (x, y). Returns a list of world points {{x, y}, ...} or nil, reason.
@@ -881,7 +1115,7 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 	if aFloorZ then
 		-- the player named the floor (floor question after the target pick): that height counts, and it is remembered as the last known one
 		pz, how = aFloorZ, "chosen"
-		tLastZ = aFloorZ
+		tSetLastZ(aFloorZ, px, py)
 	else
 		pz, how, tLayers = self:PlayerHeight(px, py, tGroup)
 	end
@@ -1409,10 +1643,36 @@ end
 -- walking it only partly). So the next route or entry list starts on the right floor, wherever in the game. Without a
 -- route there is nothing to follow (the game gives no height).
 local TRACK_MAX_YD = 15
-local tTrackedRoute, tTrackTicker
+-- the route's height counts only where the map has such a floor under the player (or no floor at all): a route started on a wrong
+-- floor does not carry its height on. Outside the wv areas it is only the preference among the walked floors (tCurrent).
+local function tSetFromRoute(z, x, y)
+	if not tWvAt(tGroupOf(x, y), x, y) then
+		local bands = tFloorBands(tNet(), x, y)
+		local fits = #bands == 0
+		for _, b in ipairs(bands) do
+			if z >= b.zMin - 3 and z <= b.zMax + 3 then fits = true break end
+		end
+		tWalk.route = fits and z or nil
+		tWalk.x, tWalk.y = x, y
+		tCurrent()
+		return
+	end
+	tSetLastZ(z, x, y)
+end
+local function tDropRoutePreference()
+	if tWalk.route then
+		tWalk.route = nil
+		tCurrent()
+	end
+end
+-- arrived = the follow had come to its last leg (the final point may be passed between two looks); not merely: near the end in the
+-- plane, a floor above or below
+local ARRIVE_YD = 5
+local tTrackedRoute, tTrackedWp, tTrackTicker
 function Engine:TrackHeight()
 	local tLast = self.lastRoute
 	if not (tLast and tLast.pts and tLast.zs) then return end
+	if tLast == self.mutedRoute then tTrackedRoute = nil return end
 	local px, py = UnitPosition("player")
 	if type(px) ~= "number" or type(py) ~= "number" then return end
 	local function tDist(p) return math.sqrt((p[1] - px) ^ 2 + (p[2] - py) ^ 2) end
@@ -1420,23 +1680,27 @@ function Engine:TrackHeight()
 		local n = SkuSettings:Sub("SkuNav").metapathFollowingCurrentWp
 		local b, bz = n and tLast.pts[n], n and tLast.zs[n]
 		if not (b and bz) then return end
-		tTrackedRoute = tLast
+		tTrackedRoute, tTrackedWp = tLast, n
 		local a, az = tLast.pts[n - 1], tLast.zs[n - 1]
 		if not (a and az) then
-			if tDist(b) <= 5 then tLastZ = bz end   -- first leg: the start height of the route counts until the first point
+			if tDist(b) <= 5 then tSetFromRoute(bz, px, py) end   -- first leg: the start height of the route counts until the first point
 			return
 		end
 		-- distance to the leg: a player who left the route keeps the last height
 		local dx, dy = b[1] - a[1], b[2] - a[2]
 		local l2 = dx * dx + dy * dy
 		local t = l2 > 0.0001 and math.max(0, math.min(1, ((px - a[1]) * dx + (py - a[2]) * dy) / l2)) or 1
-		if math.sqrt((a[1] + t * dx - px) ^ 2 + (a[2] + t * dy - py) ^ 2) > TRACK_MAX_YD then return end
+		if math.sqrt((a[1] + t * dx - px) ^ 2 + (a[2] + t * dy - py) ^ 2) > TRACK_MAX_YD then tDropRoutePreference() return end
 		local da, db = tDist(a), tDist(b)
-		tLastZ = (da + db > 0) and (az + (bz - az) * da / (da + db)) or bz
+		tSetFromRoute((da + db > 0) and (az + (bz - az) * da / (da + db)) or bz, px, py)
 	elseif tTrackedRoute == tLast then
 		tTrackedRoute = nil
 		local e, ez = tLast.pts[#tLast.pts], tLast.zs[#tLast.pts]
-		if e and ez and tDist(e) <= 8 then tLastZ = ez end   -- arrived
+		if e and ez and (tTrackedWp or 0) >= #tLast.pts - 1 and tDist(e) <= ARRIVE_YD and (tWvAt(tGroupOf(px, py), px, py) or tHasFloor(ez)) then
+			tSetLastZ(ez, px, py)   -- arrived
+		else
+			tDropRoutePreference()
+		end
 	end
 end
 

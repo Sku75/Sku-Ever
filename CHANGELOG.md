@@ -2,6 +2,34 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.65 (01.12.2026)
+
+### Kurzfassung
+- Gebäude mit mehreren Stockwerken: Sku merkt sich beim Laufen, in welchem Stockwerk du bist, und fragt nach, wenn mehrere möglich sind, statt zu raten. Anlass war die Taverne in Beutebucht.
+- Engine 18.14: neues Wegenetz für die Dunkelküste und neue Ziellisten in 15 Gebietsgruppen.
+- Quest-Datenpaket neu aus QuestieDB 1.1.7.
+- Im Spiel getestet ist die Taverne in Beutebucht. Andere Gebäude und die neuen Wegedaten sind noch nicht im Spiel getestet.
+
+### Stockwerke in Gebäuden
+Was:
+- Das Spiel nennt keine Höhe. Sku führt das Stockwerk jetzt beim Laufen mit, auch ohne Route.
+- Wo mehrere Stockwerke möglich sind, kommt die Ebenenfrage. Sie kommt deshalb öfter als vorher.
+- Die Ebenenfrage nennt eine Person in der Nähe des Stockwerks, wenn es eine gibt.
+- Ein Gespräch mit einem NPC zeigt Sku das Stockwerk.
+- Eine laufende oder beendete Route setzt dich nicht mehr in ein anderes Stockwerk: "angekommen" gilt nur am Ende der Route, und ein Gespräch mit einem NPC zählt mehr als die Route.
+- Beutebucht: Skus Einstiegspunkte verschwinden nicht mehr, wenn ein nur über die Engine erreichbarer NPC auf einem anderen Stockwerk steht.
+- Bekannt offen: In der Taverne ist eine Engine-Route vom Erdgeschoss aus einmal vor dem ersten Punkt hängen geblieben. Die Ursache ist noch nicht geklärt.
+Wie: SkuNav/EngineRoute.lua, SkuNav/Options.lua, SkuNav/Packs.lua. Nur unter Forever aktiv.
+
+### Engine 18.14: Wegedaten und Datenpaket
+Was: Neuer Stand von Broesels WowNav-Daten (29.11.): Dunkelküste mit neuem Wegenetz (steile Hänge), neue Ziellisten in 15 Gebietsgruppen, neue Monsterdaten für Riverglades. Das Quest-Datenpaket ist neu aus QuestieDB 1.1.7 (1828 Quests, 3503 NPCs und 808 Objekte, die Sku selbst fehlen).
+Wie: SkuEngine*/Engine_Targets_*.lua, SkuEngineKA/Engine_Data_Darkshore.lua, SkuEngineRG/Engine_Danger_RG.lua, SkuPacks/Engine_Index.lua (Revision 18.14), SkuPacks/DataPack_ForeverQuests.lua.
+
+### Downloads
+- Sku-Ever-0.65.zip, Sku-Ever-Spielordner.zip, SkuPacks.zip und alle 20 SkuEngine-ZIPs sind neu.
+- Installer unverändert gegenüber 0.64.
+- Nach dem Update reicht Neuladen.
+
 ## Sku-Ever 0.64 (30.11.2026)
 
 ### Kurzfassung

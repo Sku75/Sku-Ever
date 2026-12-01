@@ -693,7 +693,7 @@ local ENGINE_ONLY_SPAWNS = {
 	[258098] = {{1537, 47.1, 13.79}},
 	[258203] = {{11, 65.76, 76.52}},
 	[258306] = {{1537, 39.24, 33.63}},
-	[258415] = {{1497, 70.49, 29.82}},
+	[258415] = {{1497, 70.51, 29.73}},
 	[258463] = {{1637, 63.55, 50.54}},
 	[258548] = {{1537, 43.53, 27.89}},
 	[258572] = {{1657, 63.93, 21.33}},
@@ -730,7 +730,7 @@ local ENGINE_ONLY_SPAWNS = {
 	[267335] = {{141, 59.86, 41.31}},
 	[268238] = {{12, 42.01, 66.39}},
 	[268992] = {{33, 23.46, 12.79}},
-	[269153] = {{38, 31.78, 86.33}},
+	[269153] = {{38, 31.77, 86.26}},
 	[269452] = {{1497, 57.23, 64.75}},
 	[269577] = {{3, 54.63, 12.87}},
 	[270038] = {{1497, 49.11, 70.14}},
@@ -815,6 +815,14 @@ function SkuNav:AllEngineOnly(aWpNames)
 	return tAny
 end
 
+-- [Forever, 01.12.2026] Horizontally near but clearly on another floor is not "at" the NPC (Booty Bay tavern: Tokal one floor
+-- above took Sku's entry points away from the whole ground floor). Floor unclear = as before.
+local function tOnOtherFloor(aWpName)
+	local tEngine = SkuNav.Engine
+	local tData = tEngine and tEngine.OnOtherFloor and SkuNav:GetWaypointData2(aWpName)
+	return tData and tEngine:OnOtherFloor(tData.worldX, tData.worldY, aWpName) or false
+end
+
 -- [Forever, 27.11.2026] The same rule for the entry points. A hidden waypoint is no Sku entry point. And standing AT such an
 -- NPC (within ENGINE_ONLY_STAND_DIST) there is no Sku entry point at all: the Sku waypoints right around it lead the same
 -- unwalkable way back (Menethil harbor), so the lists offer the engine entry points only. With aTargetNames (lists for a given
@@ -840,7 +848,7 @@ function SkuNav:SkuEntryCandidates(aRoutes, aTargetNames)
 	local rRoutes, tHidden = {}, false
 	for k, v in pairs(aRoutes) do
 		if SkuNav:IsEngineOnlyWp(v.nearestWP) then
-			if v.nearestWpRange <= ENGINE_ONLY_STAND_DIST then
+			if v.nearestWpRange <= ENGINE_ONLY_STAND_DIST and not tOnOtherFloor(v.nearestWP) then
 				dprint("engine only spot, no Sku entry points", v.nearestWP, v.nearestWpRange)
 				return {}
 			end
@@ -862,7 +870,7 @@ function SkuNav:AtEngineOnlySpot()
 		return false
 	end
 	for _, v in pairs(SkuNav:GetAllLinkedWPsInRangeToCoords(px, py, ENGINE_ONLY_STAND_DIST + 1)) do
-		if v.nearestWpRange <= ENGINE_ONLY_STAND_DIST and SkuNav:IsEngineOnlyWp(v.nearestWP) then
+		if v.nearestWpRange <= ENGINE_ONLY_STAND_DIST and SkuNav:IsEngineOnlyWp(v.nearestWP) and not tOnOtherFloor(v.nearestWP) then
 			return true
 		end
 	end

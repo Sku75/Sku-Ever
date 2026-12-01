@@ -450,6 +450,8 @@ local function SkuNav_WrapEntryWithFloors(aNode, aFloors)
 			local tPos = ""
 			if tN > 1 and i == 1 then tPos = tDe and ", unterste" or ", lowest" end
 			if tN > 1 and i == tN then tPos = tDe and ", oberste" or ", highest" end
+			local tName = SkuNav.Engine and SkuNav.Engine.FloorName and SkuNav.Engine:FloorName(tZ)
+			if tName then tPos = tPos..(tDe and ", bei " or ", near ")..tName end
 			local tLabel = (tDe and "Ebene " or "Floor ")..i..(tDe and " von " or " of ")..tN..tPos
 			local tFloor = SkuOptions:InjectMenuItems(self, {tLabel}, SkuGenericMenuItem)
 			tFloor.dynamic = true
