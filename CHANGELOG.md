@@ -2,6 +2,25 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.67 (02.12.2026)
+
+### Kurzfassung
+- Erfolge: Bei den Erkundungs-Erfolgen (zum Beispiel "Erkundet Elwynn") hat jede noch offene Teilzone den Eintrag "Route dorthin". Er startet eine Route zu dieser Teilzone.
+- Hinter jeder offenen Teilzone steht die Entfernung in Metern, bei eingeschalteter Richtungsansage auch die Richtung.
+- Ist die Ebene unklar (zum Beispiel in Sturmwind), fragt Sku mit je einem Eintrag pro Ebene nach.
+- Sobald das Spiel die Teilzone als erkundet meldet, sagt Sku "<Teilzone> erkundet". Diese Ansage ist noch ungetestet.
+- Im Spiel getestet sind Route, Ebenenfrage und Entfernung in Elwynn, Sturmwind und einem Gebiet in Kalimdor.
+
+### Erkundung: Route zu offenen Teilzonen
+Was: Der Spiel-Client nennt nur schon erkundete Gebiete. Die Flächen der Teilzonen kommen deshalb aus Blizzards Tabelle WorldMapOverlay (Forever-Stand 1.60.1.71139); 1055 Flächen sind hinterlegt. Die Route zielt auf den erreichbaren Punkt, der der Mitte der Fläche am nächsten liegt, und fällt bei Flächen aus Wasser oder Fels auf Wegepunkte der Engine in der Fläche zurück.
+Grenzen: Die Route läuft nur in Gebieten, die die Engine kennt, und nur innerhalb der Gruppe, in der du gerade bist. In einer offline Prüfung mit den echten Engine-Daten waren 547 von 550 Flächen erreichbar. Es fehlen drei in den Östlichen Pestländern. Hyjal wurde nicht geprüft, für Shen'dralas liefert Blizzards Tabelle keine Flächen. 26 von 1081 Flächen sind ausgelassen, weil die Tabelle dafür keine gültige Fläche hat.
+Wie: SkuCore/achievementsForever.lua, nur unter Forever aktiv. Skus eigene Routen sind unverändert.
+
+### Downloads
+- Sku-Ever-0.67.zip und Sku-Ever-Spielordner.zip sind neu.
+- Installer, SkuPacks.zip und die SkuEngine-ZIPs sind unverändert gegenüber 0.66.
+- Nach dem Update reicht Neuladen.
+
 ## Sku-Ever 0.66 (01.12.2026)
 
 ### Kurzfassung
