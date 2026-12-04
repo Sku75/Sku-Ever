@@ -1184,6 +1184,24 @@ SkuQuest.activeBeaconsTmpIgnore = {}
 SkuQuest.activeBeaconsTmpIgnoreChat = {}
 SkuQuest.activeBeaconsOldUiMapId = 0
 
+-- Name of the NPC (or object) the chat line sends the player to: the quest giver for an available quest, the one who
+-- takes it for a quest to hand in. v[5] is set when the caller already knows the name (hand-in list).
+local function tQuestGiverName(aType, v)
+	if type(v[5]) == "string" and v[5] ~= "" then return v[5] end
+	local tData = SkuDB.questDataTBC[v[4]]
+	local tBy = tData and tData[SkuDB.questKeys[aType == "currentQuests" and "finishedBy" or "startedBy"]]
+	if not tBy then return nil end
+	if tBy[1] and tBy[1][1] then
+		local tNames = SkuDB.NpcData.Names[Sku.Loc][tBy[1][1]]
+		if tNames and tNames[1] then return tNames[1] end
+	end
+	if tBy[2] and tBy[2][1] then
+		local tId = tBy[2][1]
+		return SkuDB.objectLookup[Sku.Loc][tId] or (SkuDB.objectDataTBC[tId] and SkuDB.objectDataTBC[tId][1])
+	end
+	return nil
+end
+
 local function doQuestMarkerBeacons(aType, tUnSortedTable)
 	local tKeep = {}
 
@@ -1261,10 +1279,12 @@ local function doQuestMarkerBeacons(aType, tUnSortedTable)
 									local playerX, playerY = UnitPosition("player")
 									local tDistance = SkuNav.Geo:Distance(playerX, playerY, v[2], v[3]) or 0
 
+									local tGiver = tQuestGiverName(aType, v)
+									tGiver = tGiver and (" " .. L["Quest giver"] .. " " .. tGiver) or ""
 									if aType == "availableQuests" then
-										print(L["Quest available"]..": "..i.." ("..tDistance.." "..L["meters"].." "..SkuNav.Geo:GetDirectionToAsString(v[2], v[3])..")")
+										print(L["Quest available"]..": "..i.." ("..tDistance.." "..L["meters"].." "..SkuNav.Geo:GetDirectionToAsString(v[2], v[3])..")"..tGiver)
 									elseif aType == "currentQuests" then
-										print(L["Quest for hand-in"]..": "..i.." ("..tDistance.." "..L["meters"].." "..SkuNav.Geo:GetDirectionToAsString(v[2], v[3])..")")
+										print(L["Quest for hand-in"]..": "..i.." ("..tDistance.." "..L["meters"].." "..SkuNav.Geo:GetDirectionToAsString(v[2], v[3])..")"..tGiver)
 									end
 									SkuQuest.activeBeaconsTmpIgnoreChat[v[4]] = true
 								end

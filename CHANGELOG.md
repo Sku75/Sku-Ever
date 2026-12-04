@@ -2,6 +2,40 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.68 (04.12.2026)
+
+### Kurzfassung
+- Neu: Die Chat-Meldung der Quest-Beacons nennt den Questgeber, zum Beispiel "Quest verfügbar: Name (12 Meter Nord) Questgeber Rethiel der Sumpfhüter".
+- Behoben: Weniger "script ran too long" im Kampf und in Dungeons durch Quest-Beacons und Kartenabfrage.
+- Behoben: "Änderungen anwenden" im Talent- und Vermächtnisbaum gibt keinen Fehler mehr.
+- Geändert: Shift Pfeil runter auf einem Talent liest den Tooltip des Spiels: Rang, nächster Rang und Voraussetzungen.
+- Alles nur in der Simulation oder ohne Spiel geprüft.
+
+### Questgeber in der Chat-Meldung
+Was: Hinter Entfernung und Richtung steht "Questgeber" und der Name. Bei "Quest verfügbar" ist es, wer die Quest vergibt, bei "Quest für Abgabe", wer sie annimmt. Beginnt die Quest an einem Gegenstand, etwa einem Steckbrief, steht dessen Name dort. Ohne Namen bleibt die Meldung wie bisher.
+Wie: SkuQuest/Core.lua (tQuestGiverName, startedBy oder finishedBy aus der Questdatenbank), neuer Text "Quest giver" in locales.
+
+### Quest-Beacons im Kampf
+Was: Bei jeder Änderung im Questlog, zum Beispiel einem Kill für ein Questziel, baute Sku für jede verfügbare Quest im Gebiet die ganze Questbeschreibung und las sie nie. Das lief im Kampf zu lange. Die Beschreibung entsteht jetzt nur noch, wenn eine Quest im Menü geöffnet wird. Beacons und Chat-Meldung kommen unverändert sofort.
+Wie: SkuQuest/Options.lua (GetUnsortedAvailableQuestsTable).
+
+### Kartenabfrage in Dungeons
+Was: Nennt das Spiel keine passende Karte, zum Beispiel in einem Dungeon, durchsuchte Sku bei jeder Abfrage die ganze Gebietstabelle. Das Ergebnis wird jetzt gemerkt und erst nach 30 Sekunden oder bei einem Gebiets- oder Untergebietswechsel neu gesucht. In der Simulation: 101 Abfragen brauchen eine Suche statt 101, mit denselben Ergebnissen.
+Wie: SkuNav/Geo.lua (GetBestMapForUnit mit Zwischenspeicher für die Rückfallsuche).
+
+### Änderungen anwenden
+Was: Nach "Änderungen anwenden" im Vermächtnisbaum kam ein Fehler, weil der Menüeintrag kein Spielfenster hatte. Die Punkte wurden vermutlich trotzdem übernommen. Alle drei Stellen dieser Art sind abgesichert. Anwenden und Rückgängig behalten den Cursor auf dem Eintrag.
+Wie: SkuZOptions/Core.lua, SkuCore/talentsForever.lua.
+
+### Talent-Tooltip
+Was: Shift Pfeil runter las auf einem Talent nur die Zauberbeschreibung des ersten Rangs. Jetzt liest Sku den Tooltip, den das Spiel beim Berühren des Talents zeigt, mit Rang, Wirkung des aktuellen und des nächsten Rangs und den Voraussetzungen. Ohne Tooltip bleibt es bei der Zauberbeschreibung. Im Spiel noch nicht geprüft.
+Wie: SkuCore/talentsForever.lua (tButtonTooltip).
+
+### Downloads
+- Sku-Ever-Spielordner.zip: komplett.
+- Sku-Ever-0.68.zip: Ordner Sku.
+- SkuPacks.zip, die SkuEngine-Gruppen und der Installer sind unverändert gegenüber 0.67.
+
 ## Sku-Ever 0.67 (02.12.2026)
 
 ### Kurzfassung

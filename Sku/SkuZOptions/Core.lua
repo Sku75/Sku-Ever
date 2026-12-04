@@ -6614,7 +6614,7 @@ local function SkuIterateGossipList(aGossipListTable, aParentMenuTable, aTab)
 								local lListNode    = lTalentNode and lTalentNode.parent
 
 								aGossipListTable[index].func(aGossipListTable[index].obj, "LeftButton")
-								if not aGossipListTable[index].obj:GetName() then
+								if not (aGossipListTable[index].obj and aGossipListTable[index].obj.GetName and aGossipListTable[index].obj:GetName()) then
 									SkuCore:CheckFrames()
 								else
 									if string.find(aGossipListTable[index].obj:GetName(), "Tab") then
@@ -6677,7 +6677,7 @@ local function SkuIterateGossipList(aGossipListTable, aParentMenuTable, aTab)
 							else
 								-- Klassischer Pfad — unverändert.
 								aGossipListTable[index].func(aGossipListTable[index].obj, "LeftButton")
-								if not aGossipListTable[index].obj:GetName() then
+								if not (aGossipListTable[index].obj and aGossipListTable[index].obj.GetName and aGossipListTable[index].obj:GetName()) then
 									SkuCore:CheckFrames()
 								else
 									if string.find(aGossipListTable[index].obj:GetName(), "Tab") then
@@ -6892,7 +6892,7 @@ local function SkuIterateGossipList(aGossipListTable, aParentMenuTable, aTab)
 					else
 						tNewMenuEntry.OnRightAction = function()
 							aGossipListTable[index].func(aGossipListTable[index].obj, "RightButton")
-							if not aGossipListTable[index].obj:GetName() then
+							if not (aGossipListTable[index].obj and aGossipListTable[index].obj.GetName and aGossipListTable[index].obj:GetName()) then
 								SkuCore:CheckFrames()
 							else
 								if string.find(aGossipListTable[index].obj:GetName(), "Tab") then

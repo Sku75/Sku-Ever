@@ -53,6 +53,30 @@ local function tAskSpellData(aSpellID)
 	end
 end
 
+-- The tooltip the game shows when the mouse is on the talent button: rank, what the current rank does, what the next
+-- rank brings, and what is needed to unlock it (points spent above, cost). The spell description alone has only the
+-- first rank (04.12.2026). The button builds it in its own OnEnter; it is read from GameTooltip and hidden again.
+local function tButtonTooltip(aButton)
+	if not (aButton and aButton.OnEnter) then return nil end
+	local tOk = pcall(aButton.OnEnter, aButton)
+	local tLines = {}
+	if tOk and GameTooltip:IsShown() and GameTooltip:GetOwner() == aButton then
+		for i = 1, GameTooltip:NumLines() do
+			for _, tSide in ipairs({ "Left", "Right" }) do
+				local tRegion = _G["GameTooltipText" .. tSide .. i]
+				local tLine = tRegion and tRegion:IsShown() and tRegion:GetText()
+				if tLine and not Sku.IsSecret(tLine) and tLine ~= "" then
+					tLines[#tLines + 1] = SkuUtil:Unescape(tLine)
+				end
+			end
+		end
+	end
+	if aButton.OnLeave then pcall(aButton.OnLeave, aButton) end
+	if GameTooltip:GetOwner() == aButton then GameTooltip:Hide() end
+	if #tLines == 0 then return nil end
+	return table.concat(tLines, "\r\n")
+end
+
 -- Name, description and availability of a talent entry (a spell talent or a subtree).
 local function tEntryInfo(aConfigID, aEntryID)
 	local tEntry = C_Traits.GetEntryInfo(aConfigID, aEntryID)
@@ -159,7 +183,7 @@ local function tNodeEntry(aParentChilds, aConfigID, aButton, aNodeInfo)
 	elseif tIsLocked or not tCanBuy then
 		tLabel = tLabel .. " (" .. L["disabled"] .. ")"
 	end
-	tAction(aParentChilds, tLabel, function() if aButton:CanPurchaseRank() then aButton:PurchaseRank() end end, tDesc or "", tCanBuy and true or false, tIdent)
+	tAction(aParentChilds, tLabel, function() if aButton:CanPurchaseRank() then aButton:PurchaseRank() end end, tButtonTooltip(aButton) or tDesc or "", tCanBuy and true or false, tIdent)
 	if aButton.CanRefundRank and aButton:CanRefundRank() then
 		tAction(aParentChilds, L["Refund"] .. ": " .. tName, function() if aButton:CanRefundRank() then aButton:RefundRank() end end, nil, nil, tIdent .. ":refund")
 	end
@@ -208,11 +232,11 @@ local function tTalentsSection(aParentChilds, aTalentsFrame)
 	if tApply and tApply:IsShown() then
 		local tLabel = tApply:GetText() or TALENT_FRAME_APPLY_BUTTON_TEXT
 		if not tApply:IsEnabled() then tLabel = tLabel .. " (" .. L["disabled"] .. ")" end
-		tAction(aParentChilds, tLabel, tApply:IsEnabled() and function() tApply:Click() end or nil)
+		tAction(aParentChilds, tLabel, tApply:IsEnabled() and function() tApply:Click() end or nil, nil, nil, "talent:apply")
 	end
 	local tUndo = aTalentsFrame.UndoButton
 	if tUndo and tUndo:IsShown() and tUndo:IsEnabled() then
-		tAction(aParentChilds, L["Undo"], function() tUndo:Click() end)
+		tAction(aParentChilds, L["Undo"], function() tUndo:Click() end, nil, nil, "talent:undo")
 	end
 
 	-- collect the nodes, order by row and column

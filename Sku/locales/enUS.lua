@@ -2035,6 +2035,7 @@ L["Quelle (L)"]  = "Event source (L)" -- [v43.0] renamed: filters the TRIGGERING
 L["Querying data..."] = "Querying data..."
 L["Quest available"] = "Quest available"
 L["Quest for hand-in"] = "Quest for hand-in"
+L["Quest giver"] = "Quest giver"
 L["Quest verfolgen"] = "Track quest"
 L["Quest ID"]  = "Quest ID" --
 L["Quest Items"] = "Quest Items" --use the exact ingame string (from auction house)

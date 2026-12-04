@@ -14,9 +14,15 @@ local aP1x, aP1y, aP2x, aP2y
 local floor = math.floor
 local sqrt = math.sqrt
 
-function SkuNav:GetBestMapForUnit(aUnitId)
-	local tPlayerUIMap = C_Map.GetBestMapForUnit(aUnitId)
+-- The fallbacks below search the whole InternalAreaTable by zone name. They run only when the game names no usable
+-- map (nil or a continent), which is the normal case in dungeons, and the lookup is asked many times a second there
+-- (quest beacons, navigation). A search per call made "script ran too long" in combat (04.12.2026). The result of a
+-- fallback depends only on the game map, the subzone and the zone names, so it is kept per name set for 30 seconds.
+local tBestMapCache = {}
+local tBestMapCacheCount = 0
+local tBestMapCacheSeconds = 30
 
+local function tResolveBestMapFallback(tPlayerUIMap)
 	if tPlayerUIMap == 1415 or tPlayerUIMap == 1414 then
 		local tMMZoneText = GetMinimapZoneText()
 
@@ -76,6 +82,31 @@ function SkuNav:GetBestMapForUnit(aUnitId)
 	end
 
 	return tPlayerUIMap
+end
+
+function SkuNav:GetBestMapForUnit(aUnitId)
+	local tPlayerUIMap = C_Map.GetBestMapForUnit(aUnitId)
+	if tPlayerUIMap ~= nil and tPlayerUIMap ~= 1415 and tPlayerUIMap ~= 1414 then
+		-- the game named a usable map: none of the fallbacks would run
+		if tPlayerUIMap == 126 then
+			tPlayerUIMap = 125
+		end
+		return tPlayerUIMap
+	end
+
+	local tKey = tostring(tPlayerUIMap) .. "|" .. tostring(GetMinimapZoneText()) .. "|" .. tostring(GetRealZoneText())
+	local tNow = GetTime()
+	local tHit = tBestMapCache[tKey]
+	if tHit and (tNow - tHit.time) < tBestMapCacheSeconds then
+		return tHit.map
+	end
+	local tResult = tResolveBestMapFallback(tPlayerUIMap)
+	if tBestMapCacheCount > 200 then
+		tBestMapCache, tBestMapCacheCount = {}, 0
+	end
+	if not tHit then tBestMapCacheCount = tBestMapCacheCount + 1 end
+	tBestMapCache[tKey] = {map = tResult, time = tNow}
+	return tResult
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------

@@ -2039,6 +2039,7 @@ L["Quelle (L)"] = "Quelle des Ereignisses (L)" -- [v43.0] renamed: filters the T
 L["Querying data..."] = "Daten werden abgefragt ..."
 L["Quest available"] = "Quest verfügbar"
 L["Quest for hand-in"] = "Quest für Abgabe"
+L["Quest giver"] = "Questgeber"
 L["Quest verfolgen"] = "Quest verfolgen"
 L["Quest ID"] = "Quest ID" 
 L["Quest Items"] = "Questgegenstände"

@@ -2462,7 +2462,10 @@ function SkuQuest:GetUnsortedAvailableQuestsTable()
 										--['requiredSourceItems'] = 21, -- table: {item(int), ...} Items that are not an objective but still needed for the quest.
 
 
-										tShowQuestsTable[i] = {textFull = SkuQuest:GetQuestDataStringFromDB(i, tZoneId)}
+										-- Only the quest id (the key) is read below. The full quest text was built here for every
+										-- quest of the zone and never read; on every quest log change in combat that ran too long
+										-- (04.12.2026). The menu builds the text itself when a quest is opened.
+										tShowQuestsTable[i] = true
 									end
 								end
 							end
