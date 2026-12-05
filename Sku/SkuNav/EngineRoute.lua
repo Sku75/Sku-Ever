@@ -280,6 +280,107 @@ local function tPlayerGroupAt(x, y)
 	return tGroup
 end
 
+-- [Neighbour groups, Engine 18.15, 05.12.2026] The engine routed only inside the player's group. Where Sku has no route across a group
+-- border (Redridge -> Riverglades, a new area: Sku has no network there at all), the way could not be built although the WowNav data joins
+-- the two nets by seams (Redridge has 14 to Riverglades). Log 05.12.2026 14:40: "no route" to Riverglades targets from Lakeshire.
+-- Now a target in a NEIGHBOUR group (one joined to the player's group by seams of the index) loads that group as well, at the moment
+-- the route is asked for (never for a list: lists stay as fast as before), and the route runs across the seams. The neighbour stays
+-- decoded by the 90 s rule of tUnloadOtherGroups like a group just visited, so it is dropped again when not needed.
+-- Which groups are neighbours comes from the DATA (seams of WVN7Index): a new group needs no change here.
+local tNeighbourMap
+local function tNeighbours(aGroup)
+	if not tNeighbourMap then
+		local tByZone = {}
+		for _, g in ipairs(tGroups()) do
+			for _, z in ipairs(g.zones) do tByZone[z] = g end
+		end
+		local tSet = {}
+		local function tJoin(g1, g2)
+			if not (g1 and g2) or g1 == g2 then return end
+			tSet[g1] = tSet[g1] or {}
+			tSet[g2] = tSet[g2] or {}
+			tSet[g1][g2], tSet[g2][g1] = true, true
+		end
+		for _, tCont in pairs(type(_G.WVN7Index) == "table" and _G.WVN7Index or {}) do
+			for tZoneId, tRow in pairs(type(tCont) == "table" and tCont.zones or {}) do
+				for _, s in ipairs(type(tRow) == "table" and tRow.seams or {}) do
+					-- the other side: a zone id (link seam) or a node id (zone id * 10^7 + node)
+					local tOther = s.bz or (type(s.b) == "number" and math.floor(s.b / 1e7)) or nil
+					tJoin(tByZone[tZoneId], tByZone[tOther])
+				end
+			end
+		end
+		tNeighbourMap = {}
+		for g, tOthers in pairs(tSet) do
+			local tList = {}
+			for o in pairs(tOthers) do tList[#tList + 1] = o end
+			table.sort(tList, function(a, b) return a.key < b.key end)
+			tNeighbourMap[g] = tList
+		end
+	end
+	return tNeighbourMap[aGroup] or {}
+end
+
+-- The neighbour groups seen from where the player stands. At a group border the zone boxes overlap: the player's group may resolve
+-- to the group next door (Borgus Stoutarm, Burning Steppes, resolves to Redridge = EK), whose neighbours are not those of the ground
+-- the player stands on (Burning Steppes borders Ironforge's group ZW, Redridge does not). So every group with a zone box at the
+-- player's position counts, with its neighbours. The player's own group is never in the list.
+local function tPlayerNeighbours(aGroup, px, py)
+	local tSet, rList = {[aGroup] = true}, {}
+	local function tAdd(g)
+		if g and not tSet[g] then tSet[g] = true rList[#rList + 1] = g end
+	end
+	for _, g in ipairs(tNeighbours(aGroup)) do tAdd(g) end
+	for _, id in ipairs(tZonesAt(px, py, true)) do
+		for _, g in ipairs(tGroups()) do
+			for _, z in ipairs(g.zones) do
+				if z == id and g ~= aGroup then
+					tAdd(g)
+					for _, n in ipairs(tNeighbours(g)) do tAdd(n) end
+				end
+			end
+		end
+	end
+	table.sort(rList, function(a, b) return a.key < b.key end)
+	return rList
+end
+
+-- has one of the group's own zones a floor at (x, y)? (the zone boxes overlap: a point in the box of a Redridge zone can lie where only
+-- the Riverglades net has ground)
+local function tOwnFloorAt(aGroup, x, y)
+	local tOwn = {}
+	for _, z in ipairs(aGroup.zones) do tOwn[z] = true end
+	for _, b in ipairs(tNet().HeightBands(x, y) or {}) do
+		if b.zone and tOwn[b.zone.id] then return true end
+	end
+	return false
+end
+
+-- The neighbour groups a route to (x, y) needs: none when the player's group has ground there; otherwise the neighbours whose zones hold
+-- the point. Nothing is loaded here.
+local function tNeighbourGroupsFor(aGroup, x, y, px, py)
+	if tInGroup(aGroup, x, y) and tOwnFloorAt(aGroup, x, y) then return {} end
+	local r = {}
+	for _, g in ipairs(tPlayerNeighbours(aGroup, px, py)) do
+		if tInGroup(g, x, y) then r[#r + 1] = g end
+	end
+	return r
+end
+
+-- load a neighbour group's data and zones (not in combat: an addon cannot be loaded then). true when its zones are ready.
+local function tLoadNeighbour(aGroup)
+	if not tDataReady(aGroup) then return false end
+	local N = tNet()
+	tGroupSeen[aGroup.key] = GetTime and GetTime() or 0
+	local tNew
+	for _, z in ipairs(aGroup.zones) do
+		if not (N.zones and N.zones[z]) then N.LoadZone(z) tNew = true end
+	end
+	if tNew then tLog("neighbour group loaded", aGroup.name or aGroup.key) end
+	return true
+end
+Engine.Neighbours = function(_, aGroup) return tNeighbours(aGroup) end
+
 local function tBuildGrid(aGroup)
 	if tGrids[aGroup.key] then return tGrids[aGroup.key] end
 	local tGrid = {}
@@ -892,10 +993,13 @@ local function tDangerSource(aZoneId)
 	end
 	return tRows, tList
 end
-local function tSafeWanted(aGroup, aPx, aPy, aTx, aTy)
+-- aTgtGroup: the group of the target when it lies in a neighbour group (Engine 18.15), else nil (= the player's group)
+local function tSafeWanted(aGroup, aPx, aPy, aTx, aTy, aTgtGroup)
 	if SkuSettings:Sub("SkuNav").engineSafeRoutes == false then return false end
 	if InCombatLockdown and InCombatLockdown() then return false end
-	return tWvAt(aGroup, aPx, aPy) or tWvAt(aGroup, aTx, aTy)
+	-- [Corpse run, Engine 18.17] monsters do not attack a ghost: the way to the corpse is the shortest one
+	if UnitIsGhost and UnitIsGhost("player") then return false end
+	return tWvAt(aGroup, aPx, aPy) or tWvAt(aTgtGroup or aGroup, aTx, aTy)
 end
 
 -- [Safe routes, Forever 26.11.2026] The first safe route of an area had to prepare the monster data of its zones (BuildDanger), a wait
@@ -1096,10 +1200,34 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 	if type(px) ~= "number" or type(py) ~= "number" then return nil, "no_position" end
 	local tGroup = tPlayerGroupAt(px, py)
 	if not tGroup then return nil, "wrong_zone" end
-	if not tInGroup(tGroup, aTx, aTy) then return nil, "wrong_zone" end
 	tLoadGroup(tGroup)
+	-- [Neighbour groups, Engine 18.15] a target in a neighbour group: that group is loaded too and the route crosses the seams
+	local tExtra = tNeighbourGroupsFor(tGroup, aTx, aTy, px, py)
+	if #tExtra == 0 and not tInGroup(tGroup, aTx, aTy) then return nil, "wrong_zone" end
+	local tZones = {}
+	for _, z in ipairs(tGroup.zones) do tZones[#tZones + 1] = z end
+	local tTgtGroup
+	for _, g in ipairs(tExtra) do
+		if tLoadNeighbour(g) then
+			tTgtGroup = tTgtGroup or g
+			for _, z in ipairs(g.zones) do tZones[#tZones + 1] = z end
+		end
+	end
+	if #tExtra > 0 and not tTgtGroup and not tInGroup(tGroup, aTx, aTy) then return nil, "wrong_zone" end
 	-- safety is set for every call: off while the floor of the player is worked out (height question, "same start" rule)
-	local tSafe = N.SetSafety and tSafeWanted(tGroup, px, py, aTx, aTy)
+	local tSafe = N.SetSafety and tSafeWanted(tGroup, px, py, aTx, aTy, tTgtGroup)
+	if tSafe and tTgtGroup then
+		-- the monster data of a neighbour is prepared in the background (seconds if built inside the route): until it is ready, this
+		-- route is the shortest one
+		for _, z in ipairs(tTgtGroup.zones) do
+			if _G.SkuEngineDanger and _G.SkuEngineDanger[z] and N.zones and N.zones[z] and not N.zones[z].danger then
+				tSafe = false
+				tPrepareDanger(tTgtGroup)
+				break
+			end
+		end
+	end
+	local tCatGroup = tTgtGroup or tGroup
 	local tPoints
 	local function tSetSafe(aOn, aStartZ)
 		if not N.SetSafety then return end
@@ -1121,14 +1249,14 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 	end
 	if not pz and not tLayers then return nil, "height_unknown" end
 	-- the best route from a bound start to the target (every floor of the map at the target is tried, the shortest wins)
-	local tCat = tCatalogTargetFor(tGroup, aTx, aTy, aName)
+	local tCat = tCatalogTargetFor(tCatGroup, aTx, aTy, aName) or (tTgtGroup and tCatalogTargetFor(tGroup, aTx, aTy, aName)) or nil
 	local function tBestFrom(start)
 		local best
 		-- a target of the catalog (landing, boarding point on the ship, fishing spot, ...) has a node of its own at its coordinates
 		-- (the dock model of the engine): the route ends exactly on it, no cell is needed there
 		if tCat then
 			local t = tCat
-			local tMulti = tWvAt(tGroup, t[1], t[2]) and tNodesAt(tGroup, t[1], t[2]) or {}
+			local tMulti = tWvAt(tCatGroup, t[1], t[2]) and tNodesAt(tCatGroup, t[1], t[2]) or {}
 			if #tMulti > 1 then
 				-- several nodes (floors) at the target, WV areas only: the floor of the picked entry decides (8th field, within 6 yd);
 				-- a goal without a picked floor (quest book name) takes the shortest route of all nodes
@@ -1145,7 +1273,7 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 					if r and (not best or r.length < best.length) then best = r end
 				end
 			else
-				for _, z in ipairs(tGroup.zones) do
+				for _, z in ipairs(tZones) do
 					local zone = N.zones and N.zones[z]
 					local i = zone and N.TargetNodeAt and N.TargetNodeAt(zone, t[1], t[2], nil, 3)
 					if i then
@@ -1238,7 +1366,7 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 	end
 	tRepairStairs(pts, zs)
 	tNarrowDoors(pts, zs, px, py, pz)
-	tLog("route", "length", math.floor(best.length), "points", #pts, "height", pz, how)
+	tLog("route", "length", math.floor(best.length), "points", #pts, "height", pz, how, tTgtGroup and ("neighbour " .. tostring(tTgtGroup.name or tTgtGroup.key)) or "")
 	return pts, nil, best.length, zs
 end
 
@@ -1496,6 +1624,49 @@ local function tMultiFloor(t)
 	return c
 end
 
+-- [Flight masters named like Sku's, 05.12.2026] Sku names a flight master "Name;Role;Area" (Ariena Stormfeather;Greifenmeisterin;
+-- Rotkammgebirge); the catalog says "Name (Role)" without the area (05.12.: the new flight masters should say where they are,
+-- as Sku's do). A flight master is recognised by its English role (same rule as navpack/flugmeister.py); the area name comes from
+-- Sku's own area table.
+local FLIGHT_ROLES_EN = {"Gryphon Master", "Wind Rider Master", "Hippogryph Master", "Bat Handler", "Flight Master", "Flight Mistress"}
+local function tIsFlightMaster(aNameEn)
+	local tRole = type(aNameEn) == "string" and string.match(aNameEn, "%(([^()]*)%)%s*$")
+	if not tRole then return false end
+	for _, r in ipairs(FLIGHT_ROLES_EN) do
+		if string.sub(tRole, -#r) == r then return true end
+	end
+	return false
+end
+local tAreaNameCache = {}
+local function tAreaName(aUiMap)
+	local c = tAreaNameCache[aUiMap]
+	if c == nil then
+		local tExt = SkuDB and SkuDB.ExternalMapID and SkuDB.ExternalMapID[aUiMap]
+		local tArea = tExt and SkuDB.InternalAreaTable and SkuDB.InternalAreaTable[tExt.AreaId]
+		c = tArea and tArea.AreaName_lang and tArea.AreaName_lang[Sku.Loc] or false
+		tAreaNameCache[aUiMap] = c
+	end
+	return c or nil
+end
+-- the area of a flight master: 7th field of its entry in SkuEngineFlight (the zone whose NET has ground there, worked out by the
+-- build: the zone boxes overlap at the borders, the box of Elwynn holds the flight master of Stormwind)
+local function tFlightArea(aGroup, x, y)
+	for _, t in ipairs((type(_G.SkuEngineFlight) == "table" and _G.SkuEngineFlight[aGroup.key]) or {}) do
+		if t[7] and math.abs(t[1] - x) < 0.5 and math.abs(t[2] - y) < 0.5 then return tAreaName(t[7]) end
+	end
+	return nil
+end
+-- list entry {name = "Name (Role)", kind} -> name "Name;Role;Area", kind "" (the list then reads "...;Greifenmeisterin;Flusslande;;Engine").
+-- Without a known area the entry stays as it is.
+local function tSkuStyleFlight(b, aGroup)
+	local tBase, tRole = string.match(b.name, "^(.-)%s*%(([^()]*)%)%s*$")
+	local tArea = tBase and tFlightArea(aGroup, b.x, b.y)
+	if tBase and tRole and tArea then
+		b.name = tBase .. ";" .. tRole .. ";" .. tArea
+		b.kind = ""
+	end
+end
+
 local function tTargetsWithoutSku(aGroup, aGrid, px, py, aMaxDist, aNamed, aMultiFloor)
 	local rBest, rOrder = {}, {}
 	tEnsureExtras(aGroup)
@@ -1520,7 +1691,7 @@ local function tTargetsWithoutSku(aGroup, aGrid, px, py, aMaxDist, aNamed, aMult
 			if aMaxDist and d > aMaxDist then
 				-- too far
 			elseif not b then
-				b = {x = t[1], y = t[2], name = tName, kind = tKind, dist = d}
+				b = {x = t[1], y = t[2], name = tName, kind = tKind, dist = d, flight = tIsFlightMaster(t[4]) or nil}
 				rBest[tKey] = b
 				rOrder[#rOrder + 1] = b
 			elseif d < b.dist then
@@ -1569,6 +1740,45 @@ function Engine:ListTargets(aReachable)
 		t.dist = math.floor(t.dist)
 		rList[#rList + 1] = t
 	end
+	local tFlightOwn = {}   -- flight masters of the own catalog: named like Sku's at the end (the name checks below need the catalog name)
+	for _, t in ipairs(rList) do
+		if t.flight then tFlightOwn[#tFlightOwn + 1] = t end
+	end
+	-- [Neighbour flight masters, Engine 18.15, 05.12.2026] the flight masters of the neighbour groups (SkuEngineFlight in Engine_Index.lua,
+	-- a small list: the neighbours' data addons are NOT loaded for the list). Engine:Route loads the neighbour when one is picked.
+	-- Not offered when Sku reaches it itself (a reachable Sku waypoint within TARGET_SKU_RADIUS) or the list has it already.
+	-- Same distance limit as every other target list (routesMaxDistance, Sku's own rule): a way across two big groups (up to 10 km)
+	-- took up to 5 s to compute offline, far more in the game.
+	if aReachable and type(_G.SkuEngineFlight) == "table" then
+		local tReachGrid = tPosGrid({tSkuNear})
+		local tHave = {}
+		for _, t in ipairs(rList) do tHave[tNormName(string.match(t.name, "^(.-)%s*%(") or t.name)] = true end
+		-- one entry per name, the nearest (as the other target lists: the way goes to the nearest one)
+		local tBest, tOrder = {}, {}
+		for _, g in ipairs(tPlayerNeighbours(tGroup, px, py)) do
+			for _, t in ipairs(_G.SkuEngineFlight[g.key] or {}) do
+				local tName = (Sku.Loc == "deDE") and t[3] or t[4]
+				local tKey = tNormName(string.match(tName, "^(.-)%s*%(") or tName)
+				local d = math.sqrt((t[1] - px) ^ 2 + (t[2] - py) ^ 2)
+				if not tHave[tKey] and not (tMaxDist and d > tMaxDist) and not tNearGrid(tReachGrid, t[1], t[2]) then
+					local b = tBest[tKey]
+					if not b then
+						b = {x = t[1], y = t[2], name = tName, kind = (Sku.Loc == "deDE") and t[5] or (t[6] or t[5]), dist = d, group = g}
+						tBest[tKey] = b
+						tOrder[#tOrder + 1] = b
+					elseif d < b.dist then
+						b.x, b.y, b.dist = t[1], t[2], d
+					end
+				end
+			end
+		end
+		for _, b in ipairs(tOrder) do
+			b.dist = math.floor(b.dist)
+			tSkuStyleFlight(b, b.group)
+			b.group = nil
+			rList[#rList + 1] = b
+		end
+	end
 	-- Sku's own targets that Sku cannot reach from this entry point (e.g. the harbor is an island of Sku's net): the engine
 	-- walks there. Only when the caller gave the reachable set; a target Sku reaches is never added.
 	-- Sku names every spawn of a unit by its own waypoint ("Name;Role;Area;3;75.6;9.6"): of the spawns of one name only the nearest
@@ -1596,6 +1806,7 @@ function Engine:ListTargets(aReachable)
 			rList[#rList + 1] = b
 		end
 	end
+	for _, t in ipairs(tFlightOwn) do tSkuStyleFlight(t, tGroup) t.flight = nil end
 	table.sort(rList, function(a, b) return a.dist < b.dist end)
 	return rList
 end
@@ -1850,4 +2061,61 @@ if Sku.isForever and C_Timer and C_Timer.NewTicker then
 		tLastKey = tKey
 		if tKey then C_Timer.After(1, function() Engine:Preload() end) end
 	end)
+end
+
+-- [Corpse run, Engine 18.17, 05.12.2026] Sku's corpse run (SkuNav:ProcessPlayerDead) only knows Sku's own routes. Where Sku has none
+-- (the new areas: Flusslande, ...), it selects the corpse (Quick waypoint 4) as one single waypoint: a straight line of up to thousands
+-- of yards, through mountains and water. Then the engine computes the way to the corpse, as for a picked engine target; the route
+-- replaces the straight line. Sku's own route to the corpse (where it has one) stays as it is. Once per death; no route -> the straight
+-- line of Sku stays, nothing is said.
+if Sku.isForever and SkuNav.ProcessPlayerDead then
+	local CORPSE_MIN = 30   -- yd: a corpse this close needs no route
+	local tCorpseTried = false
+	local tSkuDead = SkuNav.ProcessPlayerDead
+	local function tCorpseRoute(x, y)
+		local pts, why, len, zs = Engine:Route(x, y, nil, nil)
+		if not pts and why == "height_unknown" then
+			-- the floor question of a picked target, without asking: every floor at the player is tried, the shortest route wins
+			for _, z in ipairs(Engine:FloorChoices() or {}) do
+				local p2, _, l2, z2 = Engine:Route(x, y, type(z) == "table" and z.z or z, nil)
+				if p2 and (not len or l2 < len) then pts, len, zs = p2, l2, z2 end
+			end
+		end
+		return pts, why, len, zs
+	end
+	local tPending = false   -- Sku chose the straight line, the engine route is still to be started
+	SkuNav.ProcessPlayerDead = function(self, ...)
+		local tGhost = UnitIsGhost("player")
+		if not tGhost then tCorpseTried, tPending = false, false end
+		local tSet = SkuSettings:Sub("SkuNav")
+		local tFree = tSet.selectedWaypoint == "" and tSet.metapathFollowing ~= true
+		local r = tSkuDead(self, ...)
+		local tQuick = L["Quick waypoint"] .. ";4"
+		local tOnLine = tSet.selectedWaypoint == tQuick and tSet.metapathFollowing ~= true
+		if tGhost and tFree and tOnLine and not tCorpseTried then tPending = true end
+		if not (tPending and tOnLine) then
+			tPending = false   -- another waypoint or route was picked meanwhile: that one stays
+			return r
+		end
+		-- after a /reload as a ghost Sku's waypoint data are still being built: the route points of the engine route are Sku waypoints,
+		-- so the route waits for them (the straight line of Sku guides until then)
+		if SkuNav.wpCacheReady ~= true then return r end
+		tPending = false
+		tCorpseTried = true
+		local wp = SkuNav:GetWaypointData2(tQuick)
+		local px, py = UnitPosition("player")
+		if not (wp and wp.worldX and type(px) == "number" and Engine:Available()) then return r end
+		if math.sqrt((wp.worldX - px) ^ 2 + (wp.worldY - py) ^ 2) < CORPSE_MIN then return r end
+		local pts, why, len, zs = tCorpseRoute(wp.worldX, wp.worldY)
+		if not pts then
+			tLog("corpse run: no route", tostring(why))
+			return r
+		end
+		pts[#pts + 1] = {wp.worldX, wp.worldY}   -- the last point is the corpse itself
+		if zs then zs[#pts] = zs[#pts - 1] end
+		tLog("corpse run", "length", math.floor(len or 0), "points", #pts)
+		-- RouteFollowOnAction is the select action of a menu entry: it is called with the entry as self (Options.lua reads self.name)
+		SkuNav.RouteFollowOnAction({name = tQuick}, {engineTarget = {points = pts, zs = zs}}, tQuick)
+		return r
+	end
 end

@@ -2,6 +2,33 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.69 (05.12.2026)
+
+### Kurzfassung
+- Routen über Gebietsgrenzen: Die Engine routet jetzt auch in ein Nachbargebiet einer anderen Engine-Gruppe, zum Beispiel vom Rotkammgebirge in die Flusslande. Vorher kam "keine Route".
+- Flugmeister der Nachbargebiete stehen in den Ziellisten und nennen ihr Gebiet wie Skus Flugmeister, zum Beispiel "Gretchen Mayberry;Greifenmeisterin;Flusslande".
+- Weg zur Leiche: Wo Sku keine eigenen Routen hat (die neuen Gebiete), führt die Engine jetzt einen Weg zur Leiche statt eines einzigen weit entfernten Wegpunkts in Luftlinie.
+- Im Spiel getestet: Weg zur Leiche in den Flusslanden und die Route vom Rotkammgebirge in die Flusslande. Das Anlaufen der Nachbar-Flugmeister ist noch ungetestet.
+- Enthält alles aus 0.68.
+
+### Routen in Nachbargebiete (Engine 18.15)
+Was: Die Engine lud nur die Wegedaten der Gruppe, in der man steht. Liegt das Ziel in einer Nachbargruppe, wird deren Wegedaten jetzt dazugeladen und die Route geht über die Übergänge zwischen den Gebieten. Eine sichere Route ins neue Gebiet gibt es, sobald dessen Monsterdaten im Hintergrund vorbereitet sind, bis dahin die kürzeste.
+Grenzen: Ziele in Nachbargebieten nur bis zur eingestellten Routenreichweite. Laden eines Nachbargebiets 0,1 bis 0,3 Sekunden, eine Route 0,1 bis 1 Sekunde. "Route zum Ziel" im Questbuch bleibt auf das eigene Gebiet beschränkt.
+Wie: SkuNav/EngineRoute.lua, SkuPacks/Engine_Index.lua (neue Flugmeister-Liste SkuEngineFlight).
+
+### Flugmeister mit Gebiet (Engine 18.16)
+Was: Flugmeister aus dem Engine-Katalog und aus Nachbargebieten heißen in den Listen "Name;Rolle;Gebiet", wie Skus Flugmeister. Je Name steht nur der nächste in der Liste.
+Wie: SkuNav/EngineRoute.lua, Gebiet beim Bau der Engine-Daten aus dem Wegenetz bestimmt.
+
+### Weg zur Leiche (Engine 18.17 und 18.18)
+Was: Skus Leichenlauf kennt nur Skus eigene Routen. Ohne Sku-Route setzte er den Schnellwegpunkt 4 auf die Leiche, eine Luftlinie von bis zu mehreren tausend Metern. Dann rechnet jetzt die Engine den Weg zur Leiche und startet ihn wie eine Engine-Route ("Einheiten Route folgen gestartet"). Als Geist gibt es keine sichere Route, weil Monster Geister nicht angreifen. Wo Sku selbst eine Route zur Leiche hat, bleibt alles wie bisher. Nach einem Neuladen als Geist wartet die Route, bis Skus Wegpunkte geladen sind.
+Wie: SkuNav/EngineRoute.lua (hängt sich an SkuNav:ProcessPlayerDead), nur unter Forever. Skus Dateien sind unverändert.
+
+### Downloads
+- Sku-Ever-0.69.zip, Sku-Ever-Spielordner.zip, SkuPacks.zip und alle SkuEngine-ZIPs sind neu (in den Engine-ZIPs ändert sich nur die Revisionsnummer 18.18).
+- Der Installer ist unverändert gegenüber 0.68.
+- Nach dem Update reicht Neuladen.
+
 ## Sku-Ever 0.68 (04.12.2026)
 
 ### Kurzfassung
