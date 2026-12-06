@@ -65,7 +65,8 @@ local function tButtonTooltip(aButton)
 			for _, tSide in ipairs({ "Left", "Right" }) do
 				local tRegion = _G["GameTooltipText" .. tSide .. i]
 				local tLine = tRegion and tRegion:IsShown() and tRegion:GetText()
-				if tLine and not Sku.IsSecret(tLine) and tLine ~= "" then
+				-- The generic "requires previous talents" line is left out: the entry names which ones (tRequirementTexts).
+				if tLine and not Sku.IsSecret(tLine) and tLine ~= "" and tLine ~= GENERIC_TRAIT_FRAME_EDGE_REQUIREMENTS_BUTTON_TOOLTIP then
 					tLines[#tLines + 1] = SkuUtil:Unescape(tLine)
 				end
 			end
@@ -118,7 +119,58 @@ end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
 -- Talent tree
-local function tNodeEntry(aParentChilds, aConfigID, aButton, aNodeInfo)
+
+-- Name of a node as the menu shows it (a choice node: its choices with " / ").
+local function tNodeName(aConfigID, aNodeInfo, aButton)
+	local tChoices = aButton and aButton.talentSelections
+	if type(tChoices) == "table" and #tChoices > 0 then
+		local tNames = {}
+		for _, tEntryID in ipairs(tChoices) do
+			tNames[#tNames + 1] = tEntryInfo(aConfigID, tEntryID) or "?"
+		end
+		return table.concat(tNames, " / ")
+	end
+	local tEntryID = aNodeInfo.entryIDs and aNodeInfo.entryIDs[1]
+	return (tEntryInfo(aConfigID, (aNodeInfo.activeEntry and aNodeInfo.activeEntry.entryID) or tEntryID)) or "?"
+end
+
+-- What a node needs before it can be taken: the talents that lead to it (the lines of the tree). Every node knows only its
+-- outgoing edges (nodeInfo.visibleEdges), so the incoming ones are collected from all nodes first. Returns, per node ID,
+-- a list of { name, active } (active = this predecessor is fulfilled). Blizzard's tooltip says only "requires previous
+-- talents" (GENERIC_TRAIT_FRAME_EDGE_REQUIREMENTS_BUTTON_TOOLTIP), not which.
+local function tCollectRequirements(aConfigID, aNodes)
+	local tIncoming = {}
+	for _, tNode in ipairs(aNodes) do
+		for _, tEdge in ipairs(tNode.info.visibleEdges or {}) do
+			if tEdge.targetNode and tEdge.type ~= Enum.TraitEdgeType.VisualOnly then
+				tIncoming[tEdge.targetNode] = tIncoming[tEdge.targetNode] or {}
+				table.insert(tIncoming[tEdge.targetNode], {
+					name = tNodeName(aConfigID, tNode.info, tNode.button),
+					active = tEdge.isActive and true or false,
+				})
+			end
+		end
+	end
+	return tIncoming
+end
+
+-- Text for the label (only what is missing) and for the full text (all).
+local function tRequirementTexts(aRequirements, aMeetsEdges)
+	if not aRequirements or #aRequirements == 0 then return nil, nil end
+	local tMissing, tAll = {}, {}
+	for _, tReq in ipairs(aRequirements) do
+		tAll[#tAll + 1] = tReq.name .. (tReq.active and (" (" .. L["fulfilled"] .. ")") or "")
+		if not tReq.active then tMissing[#tMissing + 1] = tReq.name end
+	end
+	local tLabel
+	if aMeetsEdges == false and #tMissing > 0 then
+		tLabel = L["Requires"] .. " " .. table.concat(tMissing, ", ")
+	end
+	return tLabel, L["Requires"] .. " " .. table.concat(tAll, ", ")
+end
+
+local function tNodeEntry(aParentChilds, aConfigID, aButton, aNodeInfo, aRequirements)
+	local _, tReqFull = tRequirementTexts(aRequirements, aNodeInfo.meetsEdgeRequirements)
 	local tChoices = aButton.talentSelections
 	local tRank = aNodeInfo.currentRank or 0
 	local tMax = aNodeInfo.maxRanks or 0
@@ -143,6 +195,7 @@ local function tNodeEntry(aParentChilds, aConfigID, aButton, aNodeInfo)
 		elseif not tCanChoose then
 			tState = L["disabled"]
 		end
+		if tReqFull then tState = (tState ~= "" and (tState .. ". ") or "") .. tReqFull end
 		local tNode = tAdd(aParentChilds, table.concat(tNames, " / "), {
 			skuIdentity = tIdent,
 			frameName = "PlayerSpellsFrameChoice",
@@ -183,7 +236,9 @@ local function tNodeEntry(aParentChilds, aConfigID, aButton, aNodeInfo)
 	elseif tIsLocked or not tCanBuy then
 		tLabel = tLabel .. " (" .. L["disabled"] .. ")"
 	end
-	tAction(aParentChilds, tLabel, function() if aButton:CanPurchaseRank() then aButton:PurchaseRank() end end, tButtonTooltip(aButton) or tDesc or "", tCanBuy and true or false, tIdent)
+	local tFull = tButtonTooltip(aButton) or tDesc or ""
+	if tReqFull then tFull = tFull .. (tFull ~= "" and "\r\n" or "") .. tReqFull end
+	tAction(aParentChilds, tLabel, function() if aButton:CanPurchaseRank() then aButton:PurchaseRank() end end, tFull, tCanBuy and true or false, tIdent)
 	if aButton.CanRefundRank and aButton:CanRefundRank() then
 		tAction(aParentChilds, L["Refund"] .. ": " .. tName, function() if aButton:CanRefundRank() then aButton:RefundRank() end end, nil, nil, tIdent .. ":refund")
 	end
@@ -252,6 +307,8 @@ local function tTalentsSection(aParentChilds, aTalentsFrame)
 		return a.info.posX < b.info.posX
 	end)
 
+	local tRequirements = tCollectRequirements(tConfigID, tNodes)
+
 	-- Branches (for a hunter: Beast Mastery / Marksmanship / Survival): the game knows them as "groups" of the tree.
 	-- Every node carries its group IDs; the first one that is a branch decides. Without branch data the list stays flat.
 	local tBranches, tBranchByGroup = {}, {}
@@ -293,12 +350,12 @@ local function tTalentsSection(aParentChilds, aTalentsFrame)
 			})
 			tText(tBranchEntry.childs, "Text: " .. string.format(L["Points spent: %d"], tBranch.points), nil)
 			for _, tNode in ipairs(tBranch.nodes) do
-				tNodeEntry(tBranchEntry.childs, tConfigID, tNode.button, tNode.info)
+				tNodeEntry(tBranchEntry.childs, tConfigID, tNode.button, tNode.info, tRequirements[tNode.info.ID])
 			end
 		end
 	end
 	for _, tNode in ipairs(tLoose) do
-		tNodeEntry(aParentChilds, tConfigID, tNode.button, tNode.info)
+		tNodeEntry(aParentChilds, tConfigID, tNode.button, tNode.info, tRequirements[tNode.info.ID])
 	end
 end
 

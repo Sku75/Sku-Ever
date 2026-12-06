@@ -2,6 +2,21 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.70 (06.12.2026)
+
+### Kurzfassung
+- Talente: Hat ein Talent Voraussetzungen, nennt der Tooltip jetzt genau, welche Talente vorher gelernt sein müssen, zum Beispiel "Benötigt Blumm". Bereits erfüllte Vorgänger stehen mit "erfüllt" dabei. Blizzards allgemeine Zeile "erfordert vorherige Talente" entfällt.
+- Im Spiel getestet: Anzeige bei Talenten mit Voraussetzung.
+- Enthält alles aus 0.69.
+
+### Talent-Voraussetzungen
+Was: Im Talentfenster (Taste N) stand bei gesperrten Talenten nur, dass vorherige Talente fehlen, aber nicht welche. Jetzt steht im Tooltip des Talents, welche Vorgänger nötig sind. Das gilt auch für Entweder-oder-Talente. Der Name im Menü bleibt kurz.
+Wie: SkuCore/talentsForever.lua (die Vorgänger werden aus den Verbindungen des Talentbaums gesammelt), neue Texte "Benötigt" und "erfüllt" in den Locales deDE, enUS, frFR.
+
+### Downloads
+- Sku-Ever-0.70.zip und Sku-Ever-Spielordner.zip sind neu. Alle anderen Pakete und der Installer sind unverändert gegenüber 0.69.
+- Nach dem Update reicht Neuladen.
+
 ## Sku-Ever 0.69 (05.12.2026)
 
 ### Kurzfassung
