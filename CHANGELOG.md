@@ -2,6 +2,32 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.71 (07.12.2026)
+
+### Kurzfassung
+- Wildtierausbildung: Alle lernbaren Fertigkeiten lassen sich jetzt wählen und lernen, auch die, die im Spielfenster unterhalb des Rands standen (zum Beispiel Natürliche Rüstung Rang 6).
+- Wildtierausbildung: Hinter dem Rang stehen jetzt die Kosten in Ausbildungspunkten, wie in Sku TBC.
+- Lagerfeuer: Nach einer Minute am Feuer sagt Sku "Lagerfeuer-Buff erhalten" mit dem Namen des Buffs, auch wenn die Buff-Ansagen aus sind.
+- Übersichtsseite: Unter Allgemein steht nach der EP-Info die durchschnittliche Gegenstandsstufe, wie in Sku TBC.
+- Im Spiel getestet: Lernen in der Wildtierausbildung, Ausbildungspunkte, Lagerfeuer-Ansage, Gegenstandsstufe.
+- Enthält alles aus 0.70.
+
+### Wildtierausbildung
+Was: Blizzards Liste baut nur Zeilen für das, was in ihr Fenster passt. Fertigkeiten weiter unten waren in Sku sichtbar, ließen sich aber nicht lernen, weil das Spiel das Lernen über eine von einem Addon verschobene Liste sperrt. Jetzt ist die Liste so hoch, dass Blizzard selbst für jede Fertigkeit eine Zeile baut; Sku verschiebt nichts mehr. Außerdem nennt jeder Eintrag die Kosten in Ausbildungspunkten.
+Wie: SkuCore/trainerForever.lua (Haken auf die Höhe der Liste innerhalb von Blizzards eigenem Aufbau, nur beim Wildtierausbilder; Klassen- und Berufslehrer unverändert; Idee aus dem Beast-Training-Fix von SuuUI).
+
+### Lagerfeuer-Ansage
+Was: Wer eine Minute am Lagerfeuer sitzt, bekommt einen Buff, der eine Stunde hält. Bisher kam dazu keine Ansage, weil die allgemeinen Buff-Ansagen von Haus aus aus sind. Jetzt kommt die Ansage immer, und nie doppelt.
+Wie: SkuCore/buffAnnounce.lua (Zauber 1229741).
+
+### Gegenstandsstufe
+Was: In Sku TBC stand die durchschnittliche Gegenstandsstufe in der Gearscore-Zeile. Gearscore läuft auf Forever nicht, deshalb gibt es jetzt eine eigene Zeile mit demselben Wert wie im Charakterfenster.
+Wie: SkuZOptions/Core.lua (nur auf Forever).
+
+### Downloads
+- Sku-Ever-0.71.zip und Sku-Ever-Spielordner.zip sind neu. Alle anderen Pakete und der Installer sind unverändert gegenüber 0.70.
+- Nach dem Update reicht Neuladen.
+
 ## Sku-Ever 0.70 (06.12.2026)
 
 ### Kurzfassung

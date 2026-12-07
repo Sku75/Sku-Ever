@@ -464,6 +464,14 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 
 			local tLabel = tName
 			if tRankText and tRankText ~= "" then tLabel = tLabel .. " " .. tRankText end
+			-- beast training: the training point cost right after the rank, as Sku TBC's beast training list had it
+			-- (TRAINER_LIST_TP there; Forever's own window uses TRAINING_POINTS_ABBREV). [07.12.2026]
+			if tIsPet and tCost then
+				local tTpFormat = _G.TRAINER_LIST_TP or _G.TRAINING_POINTS_ABBREV
+				local tTpText = tTpFormat and string.format(tTpFormat, tostring(tCost))
+					or (tCost .. " " .. L["training points"])
+				tLabel = tLabel .. " " .. tTpText
+			end
 			if tNeedLevel then
 				tStateText = tPetLevelText(tNeedLevel, tHaveLevel)
 			end
@@ -634,4 +642,47 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 	elseif tNum == 0 then
 		tAddText(aParentChilds, L["Menu empty"], nil)
 	end
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
+-- Beast training: Blizzard's list builds rows only for what fits its scroll box (7 rows of 330 pixels). Scrolling it from
+-- Sku taints the rows and the game refuses Learn (tested 21.11. and 05.12.), raising its height from Sku after the list is
+-- filled taints them too (29.11.). So the height is raised only inside Blizzard's own update: ClassTrainerFrame_Update
+-- sizes the box (SetHeight) before it hands over the list (SetDataProvider). The hook raises the height right there, and
+-- Blizzard's own code then builds and fills a row for every service. Sku never fills, scrolls or lays out the list.
+-- Rows below the screen still answer to the secure click. Class and profession trainers are left as they are.
+-- [07.12.2026, idea from SuuUI's Beast Training fix]
+local tSizingPetList = false
+local function tTallPetList(aBox)
+	if tSizingPetList or not tIsPet() then return end
+	local tNum = GetNumTrainerServices() or 0
+	local tWant = (tNum + 1) * (CLASS_TRAINER_SKILL_HEIGHT or 47) + 2
+	if tWant <= (CLASS_TRAINER_SCROLL_HEIGHT or 330) then return end
+	tSizingPetList = true
+	aBox:SetHeight(tWant)
+	tSizingPetList = false
+	dprint("trainerGrow", "dienste", tNum, "hoehe", tWant)
+end
+
+local tPetListHooked = false
+local function tHookPetList()
+	if tPetListHooked then return end
+	local tBox = ClassTrainerFrame and ClassTrainerFrame.ScrollBox
+	if not tBox then return end
+	tPetListHooked = true
+	hooksecurefunc(tBox, "SetHeight", tTallPetList)
+end
+
+local tIsLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+if tIsLoaded("Blizzard_TrainerUI") then
+	tHookPetList()
+else
+	local tLoadWatch = CreateFrame("Frame")
+	tLoadWatch:RegisterEvent("ADDON_LOADED")
+	tLoadWatch:SetScript("OnEvent", function(self, _, aName)
+		if aName == "Blizzard_TrainerUI" then
+			tHookPetList()
+			self:UnregisterEvent("ADDON_LOADED")
+		end
+	end)
 end

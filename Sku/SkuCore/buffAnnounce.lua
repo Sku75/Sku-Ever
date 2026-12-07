@@ -16,6 +16,11 @@ SkuCore:RegisterToggleableModule("BuffAnnounce", function()
 	return L["Buff announcements"]
 end, nil, true)
 
+-- Campfire: after about a minute sitting at a campfire, "Welcoming Campfire" (1229739) turns into "Camp Benefits"
+-- (1229741, Wowhead Forever). That one is always announced, also with the buff announcements switched off; the general
+-- announcement leaves it out so it is not said twice. [07.12.2026]
+local CAMP_BENEFITS_SPELL_ID = 1229741
+
 -- The same buff is not announced more often than every 20 seconds (standing near a campfire switches it on repeatedly).
 local MIN_REPEAT_SECONDS = 20
 local gLastSpoken = {}
@@ -76,7 +81,7 @@ local function tOnUnitAura(aFrame, aEvent, aUnit, aInfo)
 		-- In combat aura values can be secret: such entries are skipped.
 		if not (Sku.IsSecret(tAura.name) or Sku.IsSecret(tAura.isHelpful) or Sku.IsSecret(tAura.spellId)) then
 			-- Improved Rested bonus (1229451): the game marks it as harmful, but it is a buff.
-			local tIsBuff = tAura.isHelpful == true or tAura.spellId == 1229451
+			local tIsBuff = (tAura.isHelpful == true or tAura.spellId == 1229451) and tAura.spellId ~= CAMP_BENEFITS_SPELL_ID
 			local tName = tAura.name
 			if tIsBuff and not tTotemAuras[tAura.spellId] and type(tName) == "string" and tName ~= "" then
 				local tKey = tAura.spellId or tName
@@ -94,3 +99,31 @@ local function tOnUnitAura(aFrame, aEvent, aUnit, aInfo)
 	end
 end
 tEventFrame:SetScript("OnEvent", tOnUnitAura)
+
+-- Campfire: announced on its own frame, independent of the buff announcement switch.
+local gCampSpokenAt = 0
+local tCampFrame = CreateFrame("Frame")
+if Sku.IsEventValid("UNIT_AURA") then
+	tCampFrame:RegisterUnitEvent("UNIT_AURA", "player")
+end
+tCampFrame:SetScript("OnEvent", function(aFrame, aEvent, aUnit, aInfo)
+	if type(aInfo) ~= "table" then return end
+	if Sku.IsSecret(aInfo.isFullUpdate) or aInfo.isFullUpdate then return end
+	local tAdded = aInfo.addedAuras
+	if type(tAdded) ~= "table" then return end
+	for _, tAura in ipairs(tAdded) do
+		if not Sku.IsSecret(tAura.spellId) and tAura.spellId == CAMP_BENEFITS_SPELL_ID then
+			local tNow = GetTime()
+			if tNow - gCampSpokenAt >= 60 then
+				gCampSpokenAt = tNow
+				local tText = Sku.deEn("Lagerfeuer-Buff erhalten", "Campfire buff gained", "Bonus du feu de camp obtenu")
+				if not Sku.IsSecret(tAura.name) and type(tAura.name) == "string" and tAura.name ~= "" then
+					tText = tText .. ": " .. tAura.name
+				end
+				dprint("campfireBuff", tText)
+				SkuOptions.Voice:OutputStringBTtts(tText, false, true, 0.2)
+			end
+			return
+		end
+	end
+end)

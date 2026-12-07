@@ -1038,6 +1038,19 @@ function SkuOptions:UpdateOverviewText(aPageId)
 	local tPlayercurrXP, tPlayernextXP = UnitXP("player"), UnitXPMax("player")
 	tGeneral = tGeneral.."\r\n"..L["XP: "]..(math.floor(tPlayercurrXP / (tPlayernextXP / 100)))..L[" Prozent ("]..tPlayercurrXP..L[" von "]..tPlayernextXP..L[" für "]..(UnitLevel("player") + 1)..L[")\r\nRuhebonus: "]..tPlayerXPExhaustion
 
+	--item level (Forever): LibGearScore does not run there, so the average item level Sku TBC gave in the gear score
+	-- line is missing. Same value as the character window (PaperDollFrame_SetItemLevel, Camelot). [07.12.2026]
+	if Sku.isForever and GetAverageItemLevel then
+		local tAvg, tAvgEquipped = GetAverageItemLevel()
+		if type(tAvgEquipped) == "number" and not Sku.IsSecret(tAvgEquipped) then
+			local tMin = C_PaperDollInfo and C_PaperDollInfo.GetMinItemLevel and C_PaperDollInfo.GetMinItemLevel() or 0
+			if type(tMin) ~= "number" or Sku.IsSecret(tMin) then tMin = 0 end
+			local tShown = math.floor(math.max(tMin, tAvgEquipped))
+			local tLabel = _G.STAT_AVERAGE_ITEM_LEVEL or "Item Level"
+			tGeneral = tGeneral.."\r\n"..tLabel..": "..tShown
+		end
+	end
+
 	--gs
 	-- LibGearScore does not run on Forever (GetScore is missing there): no gear score line
 	local guid, gearScore
