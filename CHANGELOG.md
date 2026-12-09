@@ -2,6 +2,24 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.72 (09.12.2026)
+
+### Kurzfassung
+- Questbuch und "Nahe Routen" in den neuen Gebieten (zum Beispiel Flusslande): Steht ein Ziel auf mehreren Etagen, gibt es jetzt wie in der Zielliste pro Etage einen Eintrag "Name, Ebene i von N". Die Route endet auf der gewählten Etage.
+- Vorher führte der Eintrag ohne Etage immer zur untersten Etage, auch wenn der NPC weiter oben steht (zum Beispiel im Fort bei Demar Brant und Ashe Amberhall).
+- Nur Forever und nur in den neuen Engine-Gebieten (Zephras, Hyjal, Shen'dralas, Flusslande, Dalaran-Kasten). Alles andere bleibt wie in 0.71.
+- Im Spiel angesehen: Die Etagen-Einträge erscheinen im Questbuch und die Route zu einer gewählten Etage wird berechnet. Weitere Rückmeldungen sind willkommen.
+- Engine 18.19. Enthält alles aus 0.71.
+
+### Ziel-Etage im Questbuch (Engine 18.19)
+Was: Die Zielliste (Shift-F10) bot Ziele auf mehreren Etagen schon als "Ebene i von N" an. Das Questbuch und "Nahe Routen" kannten das nicht und schickten die Route ohne Etagenangabe immer zur untersten Etage. Jetzt nutzen alle dieselbe Etagenerkennung (feste Zielknoten oder Höhenbänder), das Questbuch findet die Etagen über Namen und Position (kleine Abweichungen sind erlaubt) und gibt die gewählte Etage an die Route weiter.
+Wie: SkuNav/EngineRoute.lua (gemeinsame Etagenerkennung, `Engine:TargetFloors` mit Name, gewählte Etage auch bei Höhenbändern), SkuNav/Options.lua (ein Eintrag je Etage unter den Sku-Einstiegspunkten und in "Nahe Routen"), SkuPacks/Engine_Index.lua und die Engine-tocs (Revision 18.19). Die Zielliste selbst ist unverändert (offline verglichen, gleiche Einträge).
+
+### Downloads
+- Sku-Ever-0.72.zip, Sku-Ever-Spielordner.zip, SkuPacks.zip und alle SkuEngine-ZIPs sind neu (in den Engine-ZIPs ändert sich nur die Revisionsnummer 18.19).
+- Der Installer ist unverändert gegenüber 0.71.
+- Nach dem Update reicht Neuladen.
+
 ## Sku-Ever 0.71 (07.12.2026)
 
 ### Kurzfassung

@@ -469,30 +469,44 @@ end
 local function SkuNav_AddEngineRouteLeaf(aParent, aName, aX, aY)
 	local tPlayX, tPlayY = UnitPosition("player")
 	local tDist = math.floor(math.sqrt((aX - tPlayX) ^ 2 + (aY - tPlayY) ^ 2))
-	local tLabel = tDist..L[";Meter"].."#"..aName
-	if string.sub(aName, -7) ~= ";Engine" then tLabel = tLabel..";Engine" end
-	local tLeaf = SkuOptions:InjectMenuItems(aParent, {tLabel}, SkuGenericMenuItem)
+	-- [Target floors, Engine 18.19, 09.12.2026] a target on several floors (WV areas): one entry per floor "<name>, Ebene i von N", the
+	-- floor goes to the engine as targetZ, like the target lists and the entry points ("Ebene i von N"). One floor: one plain entry.
+	local tTF = SkuNav.Engine and SkuNav.Engine.TargetFloors and SkuNav.Engine:TargetFloors(aX, aY, aName)
+	local tVariants = {{label = aName}}
+	if tTF and #tTF > 1 then
+		tVariants = {}
+		for i, z in ipairs(tTF) do
+			tVariants[i] = {label = aName..", "..((Sku.Loc == "deDE") and "Ebene " or "floor ")..i..((Sku.Loc == "deDE") and " von " or " of ")..#tTF, targetZ = z}
+		end
+	end
 	-- Floor question (like the entry points of Shift-F10): where the player's floor is unclear (Engine:FloorChoices) the engine entry
 	-- gets the floors below it, and below a floor the route (the target) to pick. A clear floor: the entry is a plain leaf.
 	local tFloors = SkuNav.Engine and SkuNav.Engine:FloorChoices()
-	if tFloors then
-		tLeaf.BuildChildren = function(self)
-			local tFloor = self.floorZ
-			local tRoute = SkuOptions:InjectMenuItems(self, {tDist..L[";Meter"].."#"..aName..((string.sub(aName, -7) ~= ";Engine") and ";Engine" or "")}, SkuGenericMenuItem)
-			tRoute.OnEnter = function(self)
+	local rLeaf
+	for _, tVar in ipairs(tVariants) do
+		local tVarLabel = tVar.label
+		if string.sub(tVarLabel, -7) ~= ";Engine" then tVarLabel = tVarLabel..";Engine" end
+		local tLeaf = SkuOptions:InjectMenuItems(aParent, {tDist..L[";Meter"].."#"..tVarLabel}, SkuGenericMenuItem)
+		if tFloors then
+			tLeaf.BuildChildren = function(self)
+				local tFloor = self.floorZ
+				local tRoute = SkuOptions:InjectMenuItems(self, {tDist..L[";Meter"].."#"..tVarLabel}, SkuGenericMenuItem)
+				tRoute.OnEnter = function(self)
+					SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
+					SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = {x = aX, y = aY, name = aName, floorZ = tFloor, targetZ = tVar.targetZ}
+				end
+			end
+			SkuNav_WrapEntryWithFloors(tLeaf, tFloors)
+			tLeaf.dynamic = true
+		else
+			tLeaf.OnEnter = function(self)
 				SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
-				SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = {x = aX, y = aY, name = aName, floorZ = tFloor}
+				SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = {x = aX, y = aY, name = aName, targetZ = tVar.targetZ}
 			end
 		end
-		SkuNav_WrapEntryWithFloors(tLeaf, tFloors)
-		tLeaf.dynamic = true
-		return tLeaf
+		rLeaf = rLeaf or tLeaf
 	end
-	tLeaf.OnEnter = function(self)
-		SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
-		SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = {x = aX, y = aY, name = aName}
-	end
-	return tLeaf
+	return rLeaf
 end
 
 -- [Entry points, Forever 13.11.2026] Engine entry points under the Sku entry points of a target's route list ("Nearby routes", the
@@ -514,7 +528,7 @@ function SkuNav.AddEngineEntryPointsForTargets(aParent, aTargets, aMax)
 		if t.x and t.y and SkuNav.Engine:PointInZone(t.x, t.y) then
 			local tDist = math.floor(math.sqrt((t.x - tPlayX) ^ 2 + (t.y - tPlayY) ^ 2))
 			-- a target on several floors (WV areas): one entry per floor, like WV's level question
-			local tFl = SkuNav.Engine.TargetFloors and SkuNav.Engine:TargetFloors(t.x, t.y)
+			local tFl = SkuNav.Engine.TargetFloors and SkuNav.Engine:TargetFloors(t.x, t.y, t.name)
 			if tFl then
 				for i, z in ipairs(tFl) do
 					tTargets[#tTargets + 1] = {name = t.name, label = t.name..", "..((Sku.Loc == "deDE") and "Ebene " or "floor ")..i..((Sku.Loc == "deDE") and " von " or " of ")..#tFl, x = t.x, y = t.y, dist = tDist, targetZ = z}

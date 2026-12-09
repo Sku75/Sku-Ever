@@ -757,38 +757,46 @@ local function tNodesAt(aGroup, x, y)
 	return rList
 end
 
-local function tExpandTargetFloors(aGroup, aList)
+-- [Target floors, Engine 18.19, 09.12.2026] The heights of the floors a target stands on at (x, y), lowest first, or nil when it has one
+-- floor only. Two cases: several fixed target nodes at the point (their heights), or no node there and several height bands (the
+-- middle of each band). One place for the target lists (tExpandTargetFloors) and the quest book (Engine:TargetFloors).
+local function tFloorHeights(aGroup, x, y)
 	local N = tNet()
+	local tHasNode = false
+	for _, z in ipairs(aGroup.zones) do
+		local zone = N.zones and N.zones[z]
+		if zone and N.TargetNodeAt and N.TargetNodeAt(zone, x, y, nil, 3) then tHasNode = true break end
+	end
+	local tNodes = tHasNode and tNodesAt(aGroup, x, y) or {}
+	if #tNodes > 1 then
+		local rZ = {}
+		for i, n in ipairs(tNodes) do rZ[i] = n.z end
+		return rZ
+	elseif not tHasNode then
+		local tMids = {}
+		for _, b in ipairs(N.HeightBands(x, y) or {}) do tMids[#tMids + 1] = (b.zMin + b.zMax) / 2 end
+		table.sort(tMids)
+		local tLayers = {}
+		for _, z in ipairs(tMids) do
+			if #tLayers > 0 and z - tLayers[#tLayers] <= 2 then tLayers[#tLayers] = (tLayers[#tLayers] + z) / 2 else tLayers[#tLayers + 1] = z end
+		end
+		if #tLayers > 1 then return tLayers end
+	end
+	return nil
+end
+
+local function tExpandTargetFloors(aGroup, aList)
 	local rNew, tSplit = {}, 0
 	for _, t in ipairs(aList) do
 		local tDone = false
 		if not t[8] and tWvAt(aGroup, t[1], t[2]) then
-			local tHasNode = false
-			for _, z in ipairs(aGroup.zones) do
-				local zone = N.zones and N.zones[z]
-				if zone and N.TargetNodeAt and N.TargetNodeAt(zone, t[1], t[2], nil, 3) then tHasNode = true break end
-			end
-			local tNodes = tHasNode and tNodesAt(aGroup, t[1], t[2]) or {}
-			if #tNodes > 1 then
-				-- several fixed nodes: one entry per node, the node's height as 8th field (Route ends on that node)
-				for i, n in ipairs(tNodes) do
-					rNew[#rNew + 1] = {t[1], t[2], t[3]..", Ebene "..i.." von "..#tNodes, t[4]..", floor "..i.." of "..#tNodes, t[5], t[6], t[7], n.z}
+			local tZs = tFloorHeights(aGroup, t[1], t[2])
+			if tZs then
+				-- several floors: one entry per floor, its height as 8th field (Route ends on that floor)
+				for i, z in ipairs(tZs) do
+					rNew[#rNew + 1] = {t[1], t[2], t[3]..", Ebene "..i.." von "..#tZs, t[4]..", floor "..i.." of "..#tZs, t[5], t[6], t[7], z}
 				end
 				tDone, tSplit = true, tSplit + 1
-			elseif not tHasNode then
-				local tMids = {}
-				for _, b in ipairs(N.HeightBands(t[1], t[2]) or {}) do tMids[#tMids + 1] = (b.zMin + b.zMax) / 2 end
-				table.sort(tMids)
-				local tLayers = {}
-				for _, z in ipairs(tMids) do
-					if #tLayers > 0 and z - tLayers[#tLayers] <= 2 then tLayers[#tLayers] = (tLayers[#tLayers] + z) / 2 else tLayers[#tLayers + 1] = z end
-				end
-				if #tLayers > 1 then
-					for i, z in ipairs(tLayers) do
-						rNew[#rNew + 1] = {t[1], t[2], t[3]..", Ebene "..i.." von "..#tLayers, t[4]..", floor "..i.." of "..#tLayers, t[5], t[6], t[7], z}
-					end
-					tDone, tSplit = true, tSplit + 1
-				end
 			end
 		end
 		if not tDone then rNew[#rNew + 1] = t end
@@ -965,17 +973,46 @@ end
 -- Engine route from the player's position to a target (x, y). Returns a list of world points {{x, y}, ...} or nil, reason.
 -- aName (optional): the name of the target (Sku waypoint name or catalog name), to find its catalog target when the position is a bit off.
 -- Heights of the fixed nodes at a point when it has SEVERAL (WV areas only, the target stands on more than one floor), else nil.
-function Engine:TargetFloors(aX, aY)
+-- [Target floors, Engine 18.19, 09.12.2026] The quest book asks with the position of a Sku waypoint (a few hundredths off the catalog) and
+-- its name: the floors are taken from the split entries of the target list ("... Ebene i von N", 8th field) next to that position with
+-- that name, the same entries the lists offer. Only when the catalog has none, the floors at the exact point (tFloorHeights).
+-- aName (optional): Sku waypoint name or catalog name; without it only entries within 0.5 yd count.
+function Engine:TargetFloors(aX, aY, aName)
 	local px, py = UnitPosition("player")
 	if type(px) ~= "number" or type(py) ~= "number" then return nil end
 	local tGroup = tPlayerGroupAt(px, py)
 	if not tGroup or not tWvAt(tGroup, aX, aY) then return nil end
 	tLoadGroup(tGroup)
-	local tList = tNodesAt(tGroup, aX, aY)
-	if #tList < 2 then return nil end
-	local rZ = {}
-	for i, n in ipairs(tList) do rZ[i] = n.z end
-	return rZ
+	tEnsureExtras(tGroup)
+	local tKey
+	if type(aName) == "string" then
+		local tFirst = string.match(string.match(aName, "([^#]*)$") or aName, "^([^;]*)")
+		if tFirst and tFirst ~= "" then tKey = tSnapNorm(tFirst) end
+	end
+	local tRadius = tKey and 3 or 0.5
+	local rZ, tSeen = {}, {}
+	for _, t in ipairs(_G.SkuEngineTargets and _G.SkuEngineTargets[tGroup.key] or {}) do
+		if t[8] and (t[1] - aX) ^ 2 + (t[2] - aY) ^ 2 <= tRadius ^ 2 then
+			local tOk = not tKey
+			if tKey then
+				for _, tCat in ipairs({t[3], t[4]}) do
+					-- the floor suffix is not part of the name
+					local tPlain = string.gsub(string.gsub(tCat, ", Ebene %d+ von %d+$", ""), ", floor %d+ of %d+$", "")
+					local tBase = string.match(tPlain, "^(.-)%s*%(")
+					if tSnapNorm(tPlain) == tKey or (tBase and tSnapNorm(tBase) == tKey) then tOk = true break end
+				end
+			end
+			if tOk and not tSeen[t[8]] then
+				tSeen[t[8]] = true
+				rZ[#rZ + 1] = t[8]
+			end
+		end
+	end
+	if #rZ > 1 then
+		table.sort(rZ)
+		return rZ
+	end
+	return tFloorHeights(tGroup, aX, aY)
 end
 
 -- [Safe routes, Forever 26.11.2026] WowNav's "safe routes" (NavNetwork SetSafety): a route may be up to SAFE_PERCENT longer than the
@@ -1286,11 +1323,13 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 			end
 		end
 		local tBands = not best and tFloorBands(N, aTx, aTy) or {}
-		if tCat and tCat[8] and #tBands > 1 then
+		-- [Target floors, Engine 18.19] the floor named by the picked entry (aTargetZ) counts here too, not only that of the catalog entry
+		local tWantZ = aTargetZ or (tCat and tCat[8])
+		if tWantZ and #tBands > 1 then
 			-- special target with its own floor: only the floor of that height (within 6 yd)
 			local tOne, tOneD
 			for _, band in ipairs(tBands) do
-				local d = math.abs((band.zMin + band.zMax) / 2 - tCat[8])
+				local d = math.abs((band.zMin + band.zMax) / 2 - tWantZ)
 				if not tOneD or d < tOneD then tOne, tOneD = band, d end
 			end
 			if tOne and tOneD <= 6 then tBands = {tOne} end
