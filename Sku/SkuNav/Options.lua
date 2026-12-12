@@ -608,6 +608,23 @@ function SkuNav.AddEngineLeavesForWpNames(aParent, aNames, aMax)
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
+-- [Forever, 12.12.2026] "Nahe Routen" was rebuilt up to twice a second while stepping through it (a scan of all waypoints and a route
+-- search each time), although the list only has to follow data that is still loading. It stays as it is now until the waypoint data changed
+-- or the player moved away from where it was built. A list built before the data was complete is always rebuilt, as before.
+local NEARBY_ROUTES_MOVE = 40
+local function tNearbyRoutesState()
+	local tX, tY = UnitPosition("player")
+	return {x = tX, y = tY, gen = SkuNav._wpcGen, ready = SkuNav.wpCacheReady == true, inZone = (SkuNav.Engine and SkuNav.Engine:PlayerInZone()) and true or false}
+end
+local function tNearbyRoutesUnchanged(self)
+	local tOld = self.nearbyRoutesState
+	if not (tOld and tOld.ready) then return false end
+	local tNew = tNearbyRoutesState()
+	if not tNew.ready or tNew.gen ~= tOld.gen or tNew.inZone ~= tOld.inZone then return false end
+	if not (tOld.x and tOld.y and tNew.x and tNew.y) then return false end
+	return (tNew.x - tOld.x) ^ 2 + (tNew.y - tOld.y) ^ 2 <= NEARBY_ROUTES_MOVE ^ 2
+end
+
 local function SkuNav_MenuBuilder_WaypointSelectionMenu(aParent, aSortedWaypointList)
 	--dprint("SkuNav_MenuBuilder_WaypointSelectionMenu")
 	for i, waypointName in pairs(aSortedWaypointList) do
@@ -631,7 +648,9 @@ local function SkuNav_MenuBuilder_WaypointSelectionMenu(aParent, aSortedWaypoint
 			-- Option 2: the nearby-routes list streams in as data arrives;
 			-- mark it volatile so navigating the list silently re-reads it.
 			tNewMenuEntrySub.volatileChildren = true
+			tNewMenuEntrySub.VolatileUnchanged = tNearbyRoutesUnchanged
 			tNewMenuEntrySub.BuildChildren = function(self)
+				self.nearbyRoutesState = tNearbyRoutesState()
 				local tPlayX, tPlayY = UnitPosition("player")
 				local tRoutesInRange = SkuNav:GetAllLinkedWPsInRangeToCoords(tPlayX, tPlayY, SkuNav.MaxMetaEntryRange)--SkuSettings:Sub("SkuNav").nearbyWpRange)
 				if string.find(SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_NPC, "#") then

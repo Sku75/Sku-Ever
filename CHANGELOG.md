@@ -2,6 +2,26 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.76 (12.12.2026)
+
+### Kurzfassung
+- Schneller: Die Liste "Nahe Routen" (Shift F9, Wegpunkt wählen) wird beim Durchgehen mit den Pfeiltasten nicht mehr ständig neu berechnet.
+- Schneller: Die Prüfung auf verfügbare Quests geht nur noch die Quests der eigenen Zone durch statt aller Quests des Spiels.
+- Im Spiel getestet. Enthält alles aus 0.75.
+
+### Nahe Routen
+Was: Die Liste wurde beim Durchgehen bis zu zweimal pro Sekunde komplett neu gebaut, jedes Mal mit Wegpunktsuche und Routensuche. Nötig ist das nur, solange Wegpunktdaten noch laden. Jetzt bleibt die Liste stehen, bis neue Wegpunktdaten da sind oder man sich mehr als 40 Meter entfernt hat.
+Wie: SkuNav/Options.lua (tNearbyRoutesUnchanged), SkuZOptions/templates.lua (MaybeRebuildVolatile fragt VolatileUnchanged). Andere Listen, die sich selbst auffrischen, bleiben unverändert.
+
+### Verfügbare Quests
+Was: Beim Questen ging Sku bis zu einmal pro Sekunde alle rund 6500 Quests durch, um die der eigenen Zone zu finden. Jetzt werden sie einmal nach der Zone des Questgebers sortiert. Die Ergebnisse bleiben gleich.
+Wie: SkuQuest/Options.lua (tGetQuestsByZone, GetUnsortedAvailableQuestsTable).
+
+### Downloads
+- Sku-Ever-0.76.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.75.
+- Nach dem Update genügt Neuladen mit /reload.
+
 ## Sku-Ever 0.75 (12.12.2026)
 
 ### Kurzfassung

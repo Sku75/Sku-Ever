@@ -549,6 +549,10 @@ SkuGenericMenuItem = {
 		if not (self.parent and self.parent.volatileChildren == true) then
 			return self
 		end
+		-- [Forever, 12.12.2026] optional: the level itself can say "nothing changed since I was built", then nothing is rebuilt
+		if self.parent.VolatileUnchanged and self.parent:VolatileUnchanged() == true then
+			return self
+		end
 		local ok, res = pcall(function() return self:RebuildVolatileSiblings() end)
 		if ok and res then
 			return res

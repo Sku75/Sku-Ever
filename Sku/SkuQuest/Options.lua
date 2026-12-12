@@ -2249,6 +2249,41 @@ function SkuQuest:CreateQuestSubmenu(aParent, aQuestID)
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
+-- [Forever, 12.12.2026] All quests of the game sorted by the zone of their giver. The list of available quests went through every quest
+-- on each call (up to once a second while questing) only to find those of the current zone; the giver's zone never changes, so this is
+-- worked out once, after the data is complete. Quests without a zone stand under "none".
+local tQuestsByZone, tQuestsByZoneLookup, tQuestsByZoneData
+local function tGetQuestsByZone()
+	local tLookup, tData = SkuDB.questLookup[Sku.Loc], SkuDB.questDataTBC
+	if tQuestsByZone and tQuestsByZoneLookup == tLookup and tQuestsByZoneData == tData then
+		return tQuestsByZone
+	end
+	local tStartedByKey, tNpcZoneKey, tObjectZoneKey = SkuDB.questKeys["startedBy"], SkuDB.NpcData.Keys["zoneID"], SkuDB.objectKeys["zoneID"]
+	local rZones = {}
+	for tId in pairs(tLookup) do
+		if tData[tId] then
+			local tBy = tData[tId][tStartedByKey]
+			local tRow, tZone
+			if tBy and tBy[1] then --creatures
+				tRow = SkuDB.NpcData.Data[tBy[1][1]]
+				tZone = tRow and tRow[tNpcZoneKey]
+			elseif tBy and tBy[2] then --objects
+				tRow = SkuDB.objectDataTBC[tBy[2][1]]
+				tZone = tRow and tRow[tObjectZoneKey]
+			end
+			tZone = tZone or "none"
+			local tList = rZones[tZone]
+			if not tList then
+				tList = {}
+				rZones[tZone] = tList
+			end
+			tList[#tList + 1] = tId
+		end
+	end
+	tQuestsByZone, tQuestsByZoneLookup, tQuestsByZoneData = rZones, tLookup, tData
+	return rZones
+end
+
 function SkuQuest:GetUnsortedAvailableQuestsTable()
 	-- [DB rework stage 3] Cross-family reads: this resolves quest startedBy
 	-- ids through NpcData.Data and objectDataTBC (chained indexing, e.g.
@@ -2273,23 +2308,9 @@ function SkuQuest:GetUnsortedAvailableQuestsTable()
 			tCurrentQuestLogQuestsTable[questID] = true
 		end
 	end
-	for i, v in pairs(SkuDB.questLookup[Sku.Loc]) do
-		if SkuDB.questDataTBC[i] then
-			local tZoneId
-			if SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]] and SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]][1] then --creatures
-				--local tIds = SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]][1]
-				tZoneId = SkuDB.NpcData.Data[SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]][1][1]][SkuDB.NpcData.Keys['zoneID']]
-			elseif SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]] and SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]][2] then --objects
-				--local tIds = SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]][2][1]
-				if SkuDB.objectDataTBC[SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]][2][1]][SkuDB.objectKeys["zoneID"]] then
-					tZoneId = SkuDB.objectDataTBC[SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]][2][1]][SkuDB.objectKeys["zoneID"]]
-				end
-			elseif SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]] and SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]][3] then --items
-				--local tIds = SkuDB.questDataTBC[i][SkuDB.questKeys["startedBy"]][3]
-			end
-
-			if tZoneId == tUiMap then
-
+	for _, i in ipairs(tGetQuestsByZone()[tUiMap or "none"] or {}) do
+		do
+			do
 				local tnextQuestInChain = SkuDB.questDataTBC[i][SkuDB.questKeys["nextQuestInChain"]]
 				local tOutFlag = false
 				if tnextQuestInChain then
