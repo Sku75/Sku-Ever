@@ -90,6 +90,42 @@ local function tLog(...)
 	if dprint then dprint("engineRoute", ...) end
 end
 
+-- [Swimming, Engine 18.20, 12.12.2026] The engine data has a water network of its own (water cells, swimming links, exits to the shore),
+-- used only when the engine is told that the player swims (WowVision does). Sku did not tell it: in open water there is no land floor, so
+-- the player counted as outside the engine's map (no targets, no route); over a lake bed the route started on the ground of the lake.
+local function tSwimming()
+	return ((IsSwimming and IsSwimming() == true) or (IsSubmerged and IsSubmerged() == true)) and true or false
+end
+local WATER_NEAR_YD = 32     -- one water cell
+local WATER_STARTS = 4       -- water points tried as the start, the shore exits come on top
+
+-- The starts of a swimming player, best first; nil when not swimming or the data has no water in reach (then the land rules apply).
+local function tWaterStarts(x, y)
+	if not tSwimming() then return nil end
+	local N = tNet()
+	if not N.StartBindings then return nil end
+	local tAll = N.StartBindings(x, y, nil, {swimming = true})
+	if not tAll then
+		-- water on two levels at this point: from the upper one down
+		tAll = {}
+		local tBands = N.HeightBands(x, y, {swimming = true}) or {}
+		for i = #tBands, 1, -1 do
+			for _, b in ipairs(N.StartBindings(x, y, tBands[i].zMax, {swimming = true}) or {}) do tAll[#tAll + 1] = b end
+		end
+	end
+	local rList, tWet = {}, 0
+	for _, b in ipairs(tAll) do
+		if b.choice == "water_exit" then
+			rList[#rList + 1] = b
+		elseif tWet < WATER_STARTS then
+			tWet = tWet + 1
+			rList[#rList + 1] = b
+		end
+	end
+	if #rList == 0 then return nil end
+	return rList
+end
+
 -- engine and index present on this client?
 function Engine:Available()
 	if not Sku.isForever then return false end
@@ -276,7 +312,9 @@ local function tPlayerGroupAt(x, y)
 	local tGroup = tGroupAt(x, y)
 	if not tGroup then return nil end
 	tLoadGroup(tGroup)
-	if #(tNet().HeightBands(x, y) or {}) == 0 then return nil end
+	local N = tNet()
+	-- [Swimming] a swimmer stands on no land floor: water in reach counts as the map having a floor here
+	if #(N.HeightBands(x, y) or {}) == 0 and not (tSwimming() and #(N.CellsWithin(x, y, WATER_NEAR_YD, {2}) or {}) > 0) then return nil end
 	return tGroup
 end
 
@@ -678,7 +716,7 @@ end
 -- The floors the player could stand on right now, lowest first, when the height is unclear (several floors at the position and none
 -- decided by the last known height); otherwise nil. The target lists use it to offer the floor question after the target pick.
 function Engine:FloorChoices()
-	if not self:Available() then return nil end
+	if not self:Available() or tSwimming() then return nil end   -- no floor question in the water
 	local px, py = UnitPosition("player")
 	if type(px) ~= "number" or type(py) ~= "number" then return nil end
 	local tGroup = tPlayerGroupAt(px, py)
@@ -941,7 +979,7 @@ end
 -- Is the target at (x, y) clearly on ANOTHER floor than the player? false whenever either height is not known.
 local OTHER_FLOOR_YD = 4
 function Engine:OnOtherFloor(x, y, aName)
-	if not self:Available() or type(x) ~= "number" then return false end
+	if not self:Available() or type(x) ~= "number" or tSwimming() then return false end
 	local px, py = UnitPosition("player")
 	if type(px) ~= "number" or type(py) ~= "number" then return false end
 	local tGroup = tPlayerGroupAt(px, py)
@@ -1277,14 +1315,15 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 	end
 	tSetSafe(false)
 	local pz, how, tLayers
-	if aFloorZ then
+	local tWater = tWaterStarts(px, py)   -- [Swimming] then no floor of the land map decides
+	if aFloorZ and not tWater then
 		-- the player named the floor (floor question after the target pick): that height counts, and it is remembered as the last known one
 		pz, how = aFloorZ, "chosen"
 		tSetLastZ(aFloorZ, px, py)
 	else
 		pz, how, tLayers = self:PlayerHeight(px, py, tGroup)
 	end
-	if not pz and not tLayers then return nil, "height_unknown" end
+	if not tWater and not pz and not tLayers then return nil, "height_unknown" end
 	-- the best route from a bound start to the target (every floor of the map at the target is tried, the shortest wins)
 	local tCat = tCatalogTargetFor(tCatGroup, aTx, aTy, aName) or (tTgtGroup and tCatalogTargetFor(tGroup, aTx, aTy, aName)) or nil
 	local function tBestFrom(start)
@@ -1345,11 +1384,22 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 		return best
 	end
 	local best
-	if pz then
+	for _, start in ipairs(tWater or {}) do
+		tSetSafe(tSafe, start.z)
+		best = tBestFrom(start)
+		if best then pz, how = start.z, "swimming" break end
+	end
+	-- Water without a way out in the data (no checked shore exit): the land rules as before (a route from the ground below)
+	if not best then tSetSafe(false) end
+	if best then
+		-- swimming start found
+	elseif pz then
 		local start, why = N.Bind(px, py, pz)
 		if not start then return nil, why or "no_start" end
 		tSetSafe(tSafe, pz)
 		best = tBestFrom(start)
+	elseif not tLayers then
+		return nil, "no_route"
 	else
 		-- the floor of the player is not clear. Like the WowVision resolver: a question only where there is a choice. Every floor
 		-- the player could stand on is tried as the start; if the target can be reached from ONE of them, the route goes from

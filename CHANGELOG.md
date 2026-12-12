@@ -2,6 +2,22 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.78 (12.12.2026)
+
+### Kurzfassung
+- Behoben: Im Wasser gab es keine Engine-Ziele und keine Engine-Routen. Jetzt führt Sku auch beim Schwimmen (Engine 18.20).
+- Manche Gewässer haben in den Wegedaten keinen Ausstieg ans Ufer. Dort kann weiterhin keine Route kommen.
+- Offline an Stichproben in 17 Gebieten geprüft, im Spiel erst einmal. Enthält alles aus 0.77.
+
+### Engine-Routen beim Schwimmen
+Was: Schwimmst du, nimmt die Engine das Wassernetz der Wegedaten: Die Zielliste ist auch im offenen Wasser gefüllt, die Route beginnt an einem Wasserpunkt oder am nächsten Ausstieg, und die Etagenfrage entfällt.
+Wie: SkuNav/EngineRoute.lua (tSwimming, tWaterStarts).
+
+### Downloads
+- Sku-Ever-0.78.zip, Sku-Ever-Spielordner.zip, SkuPacks.zip und die SkuEngine-ZIPs sind neu (Engine-Nummer 18.20, die Wegedaten sind unverändert).
+- Der Installer ist unverändert gegenüber 0.77.
+- Nach dem Update genügt Neuladen mit /reload.
+
 ## Sku-Ever 0.77 (12.12.2026)
 
 ### Kurzfassung
