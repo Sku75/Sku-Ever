@@ -2,6 +2,28 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.77 (12.12.2026)
+
+### Kurzfassung
+- Hotfix für die Mineraliensuche und die Kräutersuche: Vorkommen in der Nähe werden jetzt zuverlässig angesagt.
+- Die Suche nutzt nun alle Ressourcen-Wegpunkte von Sku. Vorher kannte sie nur einen kleinen Teil der Vorkommen.
+- Neu: Auch Fischschwärme und Truhen werden angesagt, wenn die passende Suche eingeschaltet ist.
+- Im Spiel mit der Mineraliensuche getestet. Enthält alles aus 0.76.
+
+### Fundstellen-Suche
+Was: Ist eine Suche eingeschaltet (Kräuter, Mineralien, Fische oder Schätze), sagt Sku Vorkommen in der Nähe von selbst mit Name, Richtung und Entfernung an und setzt die Schnellwegpunkte 1 bis 3. Bisher prüfte Sku dafür nur die Vorkommen, die in den Routendaten standen. Im Wald von Elwynn waren das zum Beispiel 18 von 107 Kupfervorkommen. Jetzt prüft Sku alle Vorkommen, die es auch als Ressourcen-Wegpunkte kennt. Die 25 nächsten sind in jeder Prüfung dabei, weiter entfernte wechseln sich ab. Geprüft wird alle 3 Sekunden, nicht im Kampf.
+Was noch: Ein Fund wird erst wieder angesagt, wenn er verschwunden war und neu erscheint. Die Ansage "Maus auf Objekt" wiederholt sich durch die Prüfung nicht mehr.
+Wie: SkuCore/minimapScanner.lua (GatherWatchCheck). Die Vorkommen kommen aus den Objektdaten und den Routendaten und werden einmal je Kontinent in kleinen Schritten sortiert.
+
+### Ressourcen-Scan per Taste
+Was: Findet der Scan nichts, prüft Sku zusätzlich alle bekannten Vorkommen, bevor "Nichts gefunden" kommt.
+Wie: SkuCore/minimapScanner.lua (MinimapScanProcessResults).
+
+### Downloads
+- Sku-Ever-0.77.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.76.
+- Nach dem Update genügt Neuladen mit /reload.
+
 ## Sku-Ever 0.76 (12.12.2026)
 
 ### Kurzfassung

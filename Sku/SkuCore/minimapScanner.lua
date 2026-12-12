@@ -962,8 +962,16 @@ function MinimapScanner:MinimapScanProcessResults()
    end
 
    if next(tScanResults) == nil then
-      print(L["Ressourcen-Scan: Nichts gefunden"])
-      SkuOptions.Voice:OutputStringBTtts(L["Nichts gefunden"], false, true, 0.2)
+      local function tSayNothing()
+         print(L["Ressourcen-Scan: Nichts gefunden"])
+         SkuOptions.Voice:OutputStringBTtts(L["Nichts gefunden"], false, true, 0.2)
+      end
+      if not Sku.isForever then tSayNothing() return end
+      -- [Forever, 12.12.2026] the grid saw nothing: ask all known spawn points as well, once this scan has put the minimap back
+      C_Timer.After(0.3, function()
+         local ok, tStarted = pcall(MinimapScanner.GatherWatchCheck, MinimapScanner, function(aCount) if aCount == 0 then tSayNothing() end end)
+         if not ok or not tStarted then tSayNothing() end
+      end)
       return
    end
 
@@ -1668,23 +1676,67 @@ function MinimapScanner:OnDisable()
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
--- [Forever, Fundstellen-Wache, 11.12.2026] While a gathering search is on, the known herb and ore spawns near the player are
--- asked ONE BY ONE: the minimap is moved so that the spawn point lies under the resting cursor and the game is asked whether it
--- names anything there. The game's text is never read nor spoken (it is secret on WoW Forever and carries mobs and other dots):
--- a dot ON a known spawn point is taken as the resource and named from Sku's own spawn data. All tracking filters except the
--- searches (spells) are off for the moment of the check. On by default (ressourceScanning.autoGatherCheck).
+-- [Forever, Fundstellen-Wache, 11.12.2026; rebuilt 12.12.2026] While a gathering search is on, every known spawn point of that
+-- search near the player is asked for a dot on the minimap. The points come from ALL of Sku's object data (herbs, ore, treasure
+-- chests, fish, the Forever data pack included) plus the engine catalog, whatever "Wegpunkte für Kräuter und Bergbau anzeigen" says.
+-- (Until 0.76 only the engine catalog was used: it lists just the targets Sku's own data lacks, 18 of 107 copper spawns in Elwynn.)
+-- The game's text is never read nor spoken (it is secret on WoW Forever and carries mobs and other dots): a dot ON a known spawn
+-- point is taken as the resource and named from Sku's own spawn data. All tracking filters except the searches (spells) are off for
+-- the moment of the check. On by default (ressourceScanning.autoGatherCheck).
 local WATCH_INTERVAL = 3        -- seconds between two checks
-local WATCH_MAX_POINTS = 12     -- spawn points per check (one frame each)
+local WATCH_RADIUS = 240        -- widest view of the minimap (233 outdoors, 150 indoors)
+local WATCH_BUDGET_MS = 2       -- Lua time per frame for building the index
+local WATCH_SETTLE_FRAMES = 3   -- frames until the minimap shows the moved, filtered state
+local WATCH_NEAR_POINTS = 25    -- the nearest points are asked in every check
+local WATCH_MAX_POINTS = 40     -- points per check, one frame each; the farther ones take turns
+local WATCH_MAX_SECONDS = 1.5   -- a slow game breaks off here, the rest has its turn in the next check
+local WATCH_VERIFY_FRAMES = 3   -- a hit has to answer again after the minimap rested this long on its point
 local WATCH_SCALE = 2           -- minimap enlarged during the check: a point covers fewer yards
-local WATCH_SAME_YD = 15        -- spawn points this close are one find
+local WATCH_SAME_YD = 20        -- spawn points this close are one find
+local WATCH_MERGE_YD = 3        -- the same spot in the data twice (copper, tin and silver share spots)
 local WATCH_PET_YD = 10         -- with a pet out, points this close would name the pet
+local WATCH_PARTY_YD = 12       -- points this close to a group member would name them
 local WATCH_FORGET_YD = 350
+local WATCH_FORGET_MISSES = 3   -- empty checks in a row until a find counts as gone
 local WATCH_MAX_FINDS = 3       -- finds said per check; find 1, 2, 3 go to "Schnellwegpunkt" 1, 2, 3
-local SPELL_HERBS, SPELL_ORE = 2383, 2580
+local KIND_HERB, KIND_ORE, KIND_CHEST, KIND_FISH = 1, 2, 3, 4   -- 1 to 3 as in SkuDB.objectResourceNames
+local WATCH_SPELLS = { [2383] = KIND_HERB, [2580] = KIND_ORE, [2481] = KIND_CHEST, [43308] = KIND_FISH }
 
-local tAnnounced = {}           -- [key] = {x, y}: said already, said again only after a read there was empty or the player left
+-- Resources SkuDB.objectResourceNames lacks (English names of the object data)
+local EXTRA_RESOURCES = {
+   ["Wilted Peacebloom"] = KIND_HERB, ["Stunted Silverleaf"] = KIND_HERB, ["Moonroot"] = KIND_HERB, ["Dreamroot"] = KIND_HERB,
+   ["Mirkweed"] = KIND_HERB, ["Overgrown Duskweed"] = KIND_HERB, ["Riverweed"] = KIND_HERB, ["Blisterweed"] = KIND_HERB,
+   ["Satyrweed Bramble"] = KIND_HERB, ["Fern Crimsonleaf"] = KIND_HERB,
+   ["Poor Copper Vein"] = KIND_ORE, ["Heavy Thorium Vein"] = KIND_ORE, ["Spectral Iron Deposit"] = KIND_ORE,
+   ["Incendicite Mineral Vein"] = KIND_ORE, ["Lesser Bloodstone Deposit"] = KIND_ORE, ["Hakkari Thorium Vein"] = KIND_ORE,
+   ["Indurium Mineral Vein"] = KIND_ORE, ["Starsilver Vein"] = KIND_ORE, ["Fool's Gold Vein"] = KIND_ORE,
+   ["Cold Iron Deposit"] = KIND_ORE,
+   ["Battered Chest"] = KIND_CHEST, ["Battered Footlocker"] = KIND_CHEST, ["Dented Footlocker"] = KIND_CHEST,
+   ["Mossy Footlocker"] = KIND_CHEST, ["Waterlogged Footlocker"] = KIND_CHEST, ["Scarlet Footlocker"] = KIND_CHEST,
+   ["Floating Wreckage"] = KIND_FISH, ["Floating Debris"] = KIND_FISH, ["Stonescale Eel Swarm"] = KIND_FISH,
+}
+
+local tAnnounced = {}           -- list of {x, y, misses}: said already
 local tLogged = {}
-local tCursorCentred = false
+local tCursorCentredAt
+local tWatchReads, tWatchHits = 0, 0   -- this session, for the log
+
+-- every check leaves a line in SkuDebugLog.gatherWatch (the last 150), whether debug logging is on or not
+local function tTrace(aText)
+   if type(SkuDebugLog) ~= "table" then SkuDebugLog = {} end
+   local tRing = SkuDebugLog.gatherWatch or {}
+   SkuDebugLog.gatherWatch = tRing
+   tRing[#tRing + 1] = date("%H:%M:%S") .. " " .. aText
+   while #tRing > 150 do table.remove(tRing, 1) end
+end
+local tLastSkip
+local function tSkip(aReason)
+   if aReason ~= tLastSkip then
+      tLastSkip = aReason
+      tTrace("no check: " .. aReason)
+   end
+   return false
+end
 
 local function tWatchLog(aKey, aText)
    if tLogged[aKey] then return end
@@ -1692,25 +1744,158 @@ local function tWatchLog(aKey, aText)
    if SkuErrorLog and SkuErrorLog.Log then pcall(function() SkuErrorLog:Log("gatherWatch", aText) end) end
 end
 
-local function tGatherSearches()
-   local tHerbs, tOre = false, false
-   if not (C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo) then return false, false end
-   for i = 1, C_Minimap.GetNumTrackingTypes() do
-      local info = C_Minimap.GetTrackingInfo(i)
-      if type(info) == "table" and info.active then
-         if info.spellID == SPELL_HERBS then tHerbs = true end
-         if info.spellID == SPELL_ORE then tOre = true end
+---------------------------------------------------------------------------------------------------------------------------------------
+-- Index of all resource spawns of the player's continent, built once in small slices. cells[cx][cy] is a flat list: x, y, name, kind, ...
+local CELL_YD = 250
+local tIndex                    -- {continent, cells, count, ready}
+
+local function tResourceKind(aEnglish)
+   if type(aEnglish) ~= "string" then return nil end
+   local tNames = SkuDB.objectResourceNames and SkuDB.objectResourceNames.enUS
+   local tKind = (tNames and tNames[aEnglish]) or EXTRA_RESOURCES[aEnglish]
+   if tKind then return tKind end
+   if string.find(aEnglish, " School$") or string.find(aEnglish, "^School of ") then return KIND_FISH end
+   return nil
+end
+
+local function tBuildIndex(aIndex)
+   local tStart = debugprofilestop()
+   local function tYield()
+      if debugprofilestop() - tStart > WATCH_BUDGET_MS then
+         coroutine.yield()
+         tStart = debugprofilestop()
       end
    end
-   return tHerbs, tOre
+   -- the ids first: the object table is not walked across a frame
+   local tIds = {}
+   for tId, tRow in pairs(SkuDB.objectDataTBC) do
+      local tKind = tRow[4] and tResourceKind(tRow[1])
+      if tKind then tIds[#tIds + 1] = { tId, tKind } end
+   end
+   tYield()
+   local tNames = SkuDB.objectLookup and SkuDB.objectLookup[Sku.Loc] or {}
+   for _, v in ipairs(tIds) do
+      local tRow, tKind = SkuDB.objectDataTBC[v[1]], v[2]
+      local tName = tKind == KIND_FISH and Sku.deEn("Fischschwarm", "Fishing pool", "Banc de poissons") or tNames[v[1]] or tRow[1]
+      for tArea, tSpawns in pairs(tRow[4]) do
+         local tAreaData = SkuDB.InternalAreaTable[tArea]
+         local tMap = tAreaData and tAreaData.ContinentID == aIndex.continent and SkuNav:GetUiMapIdFromAreaId(tArea)
+         if tMap then
+            for i = 1, #tSpawns do
+               local s = tSpawns[i]
+               if s[1] and s[2] and s[1] > 0 and s[2] > 0 then
+                  local x, y = SkuNav:WorldFromMap(tMap, s[1] / 100, s[2] / 100)
+                  if x then
+                     local cx, cy = math.floor(x / CELL_YD), math.floor(y / CELL_YD)
+                     local tCol = aIndex.cells[cx]
+                     if not tCol then tCol = {} aIndex.cells[cx] = tCol end
+                     local tCell = tCol[cy]
+                     if not tCell then tCell = {} tCol[cy] = tCell end
+                     local n = #tCell
+                     tCell[n + 1], tCell[n + 2], tCell[n + 3], tCell[n + 4] = x, y, tName, tKind
+                     aIndex.count = aIndex.count + 1
+                  end
+               end
+               tYield()
+            end
+         end
+      end
+      tYield()
+   end
+   aIndex.ready = true
+end
+
+-- the index of this continent, or nil while it is being built
+local function tGetIndex(aContinent)
+   if tIndex and tIndex.continent == aContinent then return tIndex.ready and tIndex or nil end
+   if not (Sku:IsDataReady("skudb.objects") and SkuDB.objectDataTBC and SkuDB.InternalAreaTable) then return nil end
+   local tNew = { continent = aContinent, cells = {}, count = 0 }
+   tIndex = tNew
+   local tCo = coroutine.create(tBuildIndex)
+   local function tPump()
+      if tIndex ~= tNew then return end
+      local ok, err = coroutine.resume(tCo, tNew)
+      if not ok then
+         tWatchLog("index", "index error: " .. tostring(err))
+         tNew.ready = true   -- with what there is; the engine catalog still counts
+      elseif coroutine.status(tCo) ~= "dead" then
+         C_Timer.After(0, tPump)
+      else
+         dprint("gatherWatch index: continent", aContinent, "spawns", tNew.count)
+      end
+   end
+   tPump()
+   return tNew.ready and tNew or nil
+end
+
+-- All known spawn points of the wanted kinds around a point, nearest first: {x, y, d, names = {[name] = true}}. One entry per spot.
+local function tSpawnsAround(aKinds, px, py, aContinent, aRadius)
+   local rList, tSpots = {}, {}
+   local tMax = aRadius * aRadius
+   local function tAdd(x, y, aName, aNearYd)
+      local d = (x - px) ^ 2 + (y - py) ^ 2
+      if d > tMax then return end
+      local gx, gy = math.floor(x / 10), math.floor(y / 10)
+      for ix = gx - 1, gx + 1 do
+         for iy = gy - 1, gy + 1 do
+            for _, s in ipairs(tSpots[ix * 100000 + iy] or {}) do
+               if (s.x - x) ^ 2 + (s.y - y) ^ 2 <= aNearYd * aNearYd then
+                  if aName then s.names[aName] = true end
+                  return
+               end
+            end
+         end
+      end
+      local s = { x = x, y = y, d = d, names = {} }
+      if aName then s.names[aName] = true end
+      local k = gx * 100000 + gy
+      tSpots[k] = tSpots[k] or {}
+      table.insert(tSpots[k], s)
+      rList[#rList + 1] = s
+   end
+   local tIdx = tGetIndex(aContinent)
+   if tIdx then
+      for cx = math.floor((px - aRadius) / CELL_YD), math.floor((px + aRadius) / CELL_YD) do
+         for cy = math.floor((py - aRadius) / CELL_YD), math.floor((py + aRadius) / CELL_YD) do
+            local tCell = tIdx.cells[cx] and tIdx.cells[cx][cy]
+            if tCell then
+               for i = 1, #tCell, 4 do
+                  if aKinds[tCell[i + 3]] then tAdd(tCell[i], tCell[i + 1], tCell[i + 2], WATCH_MERGE_YD) end
+               end
+            end
+         end
+      end
+   end
+   if (aKinds[KIND_HERB] or aKinds[KIND_ORE]) and SkuNav.Engine and SkuNav.Engine.GatherSpawns then
+      for _, s in ipairs(SkuNav.Engine:GatherSpawns(aKinds[KIND_HERB], aKinds[KIND_ORE], px, py, aRadius)) do
+         for n in pairs(s.names) do tAdd(s.x, s.y, n, WATCH_MERGE_YD) end
+      end
+   end
+   table.sort(rList, function(a, b) return a.d < b.d end)
+   return rList, tIdx ~= nil
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
+-- the searches that are on: {[kind] = true}, or nil
+local function tGatherSearches()
+   if not (C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo) then return nil end
+   local tKinds
+   for i = 1, C_Minimap.GetNumTrackingTypes() do
+      local info = C_Minimap.GetTrackingInfo(i)
+      if type(info) == "table" and info.active and info.spellID and WATCH_SPELLS[info.spellID] then
+         tKinds = tKinds or {}
+         tKinds[WATCH_SPELLS[info.spellID]] = true
+      end
+   end
+   return tKinds
 end
 
 local function tCursorBusy()
-   if InCombatLockdown() or SkuCore.inCombat == true then return true end
-   if SpellIsTargeting and SpellIsTargeting() then return true end
-   if GetCursorInfo and GetCursorInfo() ~= nil then return true end
-   if IsMouseButtonDown and IsMouseButtonDown() then return true end
-   if IsMouselooking and IsMouselooking() then return true end
+   if InCombatLockdown() or SkuCore.inCombat == true then return "combat" end
+   if SpellIsTargeting and SpellIsTargeting() then return "spell target" end
+   if GetCursorInfo and GetCursorInfo() ~= nil then return "cursor item" end
+   if IsMouseButtonDown and IsMouseButtonDown() then return "mouse button" end
+   if IsMouselooking and IsMouselooking() then return "mouselook" end
    return false
 end
 
@@ -1724,23 +1909,101 @@ local function tSomethingUnderCursor()
    return tPresent
 end
 
--- the resource names of the spawn data around a find, at most two ("Silberblatt oder Friedensblume")
-local function tSpawnNames(aSpawns, aAt)
-   local tSet, tList = {}, {}
+-- The points of one check: the nearest ones every time, of the others those that waited longest.
+local tLastRead, tLastReadCount = {}, 0
+local function tChoosePoints(aSpawns, aRadius, aPx, aPy)
+   local rList, tRest = {}, {}
    for _, s in ipairs(aSpawns) do
-      if (s.x - aAt.x) ^ 2 + (s.y - aAt.y) ^ 2 <= WATCH_SAME_YD ^ 2 then
-         for n in pairs(s.names or {}) do tSet[n] = true end
+      if math.sqrt((s.x - aPx) ^ 2 + (s.y - aPy) ^ 2) <= aRadius * 0.92 then
+         s.key = s.x .. ":" .. s.y
+         if #rList < WATCH_NEAR_POINTS then rList[#rList + 1] = s else tRest[#tRest + 1] = s end
       end
    end
-   for n in pairs(tSet) do tList[#tList + 1] = n end
-   table.sort(tList)
+   table.sort(tRest, function(a, b)
+      local ta, tb = tLastRead[a.key] or 0, tLastRead[b.key] or 0
+      if ta ~= tb then return ta < tb end
+      return a.d < b.d
+   end)
+   for i = 1, math.min(#tRest, WATCH_MAX_POINTS - #rList) do rList[#rList + 1] = tRest[i] end
+   return rList
+end
+
+-- the resource names of the spawn data around a find, the nearest spot's first, at most two ("Silberblatt oder Friedensblume")
+local function tSpawnNames(aSpawns, aAt)
+   local tBest = {}
+   for _, s in ipairs(aSpawns) do
+      local d = (s.x - aAt.x) ^ 2 + (s.y - aAt.y) ^ 2
+      if d <= WATCH_SAME_YD ^ 2 then
+         for n in pairs(s.names) do
+            if not tBest[n] or d < tBest[n] then tBest[n] = d end
+         end
+      end
+   end
+   local tList = {}
+   for n in pairs(tBest) do tList[#tList + 1] = n end
+   table.sort(tList, function(a, b) if tBest[a] ~= tBest[b] then return tBest[a] < tBest[b] end return a < b end)
    return table.concat(tList, " " .. Sku.deEn("oder", "or", "ou") .. " ", 1, math.min(#tList, 2))
+end
+
+-- Neighbouring points that all answered are ONE dot: the point nearest to the middle of each group
+local function tGroupHits(aHits)
+   local tGroups = {}
+   for _, h in ipairs(aHits) do
+      local tInto
+      for _, g in ipairs(tGroups) do
+         if (g[1].x - h.x) ^ 2 + (g[1].y - h.y) ^ 2 <= WATCH_SAME_YD ^ 2 then tInto = g break end
+      end
+      if tInto then tInto[#tInto + 1] = h else tGroups[#tGroups + 1] = { h } end
+   end
+   local rList = {}
+   for _, g in ipairs(tGroups) do
+      local mx, my = 0, 0
+      for _, h in ipairs(g) do mx, my = mx + h.x / #g, my + h.y / #g end
+      local tBest, tBestD
+      for _, h in ipairs(g) do
+         local d = (h.x - mx) ^ 2 + (h.y - my) ^ 2
+         if not tBestD or d < tBestD then tBest, tBestD = h, d end
+      end
+      rList[#rList + 1] = { x = tBest.x, y = tBest.y }
+   end
+   return rList
+end
+
+-- The finds not said yet. A find is forgotten when its place was read empty WATCH_FORGET_MISSES checks in a row: one empty read of a
+-- neighbouring point must not make the same dot be said again.
+local function tNewFinds(aFinds, aRead)
+   for i = #tAnnounced, 1, -1 do
+      local a = tAnnounced[i]
+      local tSeen, tAsked = false, false
+      for _, f in ipairs(aFinds) do
+         if (f.x - a.x) ^ 2 + (f.y - a.y) ^ 2 <= WATCH_SAME_YD ^ 2 then tSeen = true end
+      end
+      for _, r in ipairs(aRead) do
+         if r.x == a.x and r.y == a.y then tAsked = true break end
+      end
+      if tSeen then
+         a.misses = 0
+      elseif tAsked then
+         a.misses = a.misses + 1
+         if a.misses >= WATCH_FORGET_MISSES then table.remove(tAnnounced, i) end
+      end
+   end
+   local rNew = {}
+   for _, f in ipairs(aFinds) do
+      local tKnown = false
+      for _, a in ipairs(tAnnounced) do
+         if (f.x - a.x) ^ 2 + (f.y - a.y) ^ 2 <= WATCH_SAME_YD ^ 2 then tKnown = true break end
+      end
+      if not tKnown then rNew[#rNew + 1] = f end
+   end
+   return rNew
 end
 
 local function tAnnounce(aFinds)
    local tParts = {}
    for i = 1, math.min(#aFinds, WATCH_MAX_FINDS) do
       local f = aFinds[i]
+      tAnnounced[#tAnnounced + 1] = { x = f.x, y = f.y, misses = 0 }
       tParts[#tParts + 1] = f.name .. " " .. SkuNav.Geo:GetDirectionToAsString(f.x, f.y) .. " " .. math.floor(f.dist) .. " " .. L["Meter"]
    end
    -- engine = 2: Blizzard TTS. Without it the line goes to the recorded-audio voice, which has no resource names.
@@ -1763,29 +2026,51 @@ local function tAnnounce(aFinds)
    end)
 end
 
-function MinimapScanner:GatherWatchCheck()
-   if not Sku.isForever or not MinimapScanner:IsEnabled() then return end
-   if SkuSettings:Sub("SkuCore").ressourceScanning.autoGatherCheck ~= true then return end
-   if MinimapScanner.MinimapScanFastRunning == true or MinimapScanner.IsMMScanning == true then return end
-   if tCursorBusy() or UnitOnTaxi("player") or UnitIsDeadOrGhost("player") then return end
-   if not (C_TooltipInfo and C_TooltipInfo.GetMinimapMouseover and C_Minimap.GetViewRadius) then return end
-   local tHerbs, tOre = tGatherSearches()
-   if not (tHerbs or tOre) then return end
-   local px, py = UnitPosition("player")
-   if type(px) ~= "number" then return end
-   if not (SkuNav.Engine and SkuNav.Engine.GatherSpawns) then return end
+-- the cursor has to lie so that the enlarged minimap fits on the screen around it
+local function tCursorPlaced(aHalfSize)
+   local x, y = GetCursorPosition()
+   local tScale = Minimap:GetEffectiveScale()
+   local w, h = GetScreenWidth() * UIParent:GetEffectiveScale(), GetScreenHeight() * UIParent:GetEffectiveScale()
+   local tHalf = aHalfSize * tScale
+   return x >= tHalf and x <= w - tHalf and y >= tHalf and y <= h - tHalf
+end
 
-   for k, v in pairs(tAnnounced) do
-      if (v.x - px) ^ 2 + (v.y - py) ^ 2 > WATCH_FORGET_YD ^ 2 then tAnnounced[k] = nil end
+-- aOnResult (the resource scan key): called once with the number of finds; every find is said then, also one said before.
+-- Returns false when no check could start.
+function MinimapScanner:GatherWatchCheck(aOnResult)
+   if not Sku.isForever or not MinimapScanner:IsEnabled() then return false end
+   if not aOnResult and SkuSettings:Sub("SkuCore").ressourceScanning.autoGatherCheck ~= true then return tSkip("setting off") end
+   if MinimapScanner.MinimapScanFastRunning == true or MinimapScanner.IsMMScanning == true then return tSkip("other scan running") end
+   local tBusy = tCursorBusy()
+   if tBusy then return tSkip("busy: " .. tBusy) end
+   if UnitOnTaxi("player") or UnitIsDeadOrGhost("player") then return tSkip("taxi or dead") end
+   if not (C_TooltipInfo and C_TooltipInfo.GetMinimapMouseover and C_Minimap.GetViewRadius) then
+      tWatchLog("api", "minimap mouseover missing in this client")
+      return tSkip("minimap mouseover missing")
    end
-   local tSpawns = SkuNav.Engine:GatherSpawns(tHerbs, tOre, px, py, 230)
-   if #tSpawns == 0 then return end
+   local tKinds = tGatherSearches()
+   if not tKinds then return tSkip("no gathering search on") end
+   local px, py, _, tContinent = UnitPosition("player")
+   if type(px) ~= "number" then return tSkip("no position") end
 
-   if not tCursorCentred then
-      tCursorCentred = true
-      pcall(SkuCore.GameWorldObjects.GameWorldObjectsCenterMouseCursor, SkuCore.GameWorldObjects, 0.3)
-      return
+   for i = #tAnnounced, 1, -1 do
+      local a = tAnnounced[i]
+      if (a.x - px) ^ 2 + (a.y - py) ^ 2 > WATCH_FORGET_YD ^ 2 then table.remove(tAnnounced, i) end
    end
+   local tSpawns, tIndexed = tSpawnsAround(tKinds, px, py, tContinent, WATCH_RADIUS)
+   if #tSpawns == 0 then return tSkip("no known spawn near, index=" .. tostring(tIndexed)) end
+
+   local tWidth, tHeight = Minimap:GetSize()
+   if not tCursorPlaced(tWidth * WATCH_SCALE / 2) and (not tCursorCentredAt or GetTime() - tCursorCentredAt > 30) then
+      tCursorCentredAt = GetTime()
+      pcall(SkuCore.GameWorldObjects.GameWorldObjectsCenterMouseCursor, SkuCore.GameWorldObjects, 0.5)
+      if aOnResult then
+         C_Timer.After(0.3, function() if not MinimapScanner:GatherWatchCheck(aOnResult) then aOnResult(0) end end)
+         return true
+      end
+      return tSkip("cursor centred")
+   end
+   tLastSkip = nil
 
    local tStamp = GetTime()
    MinimapScanner.MinimapScanFastRunning = true
@@ -1793,7 +2078,6 @@ function MinimapScanner:GatherWatchCheck()
    MinimapScanner.noMouseOverNotification = true
 
    local tZoom, tRotate = Minimap:GetZoom(), GetCVar("rotateMinimap")
-   local tWidth, tHeight = Minimap:GetSize()
    local tAlpha, tTipAlpha = Minimap:GetAlpha(), GameTooltip:GetAlpha()
    local tStrata, tLevel = MinimapCluster:GetFrameStrata(), MinimapCluster:GetFrameLevel()
    local tClicks = Minimap.IsMouseClickEnabled == nil or Minimap:IsMouseClickEnabled()
@@ -1801,14 +2085,17 @@ function MinimapScanner:GatherWatchCheck()
    for i = 1, Minimap:GetNumPoints() do tPoints[i] = { Minimap:GetPoint(i) } end
    local tFilters = {}
    local tDone = false
-   local tFinds, tRead = {}, 0
+   local tHits, tRead = {}, {}
+   local tRadius = 0
+   local tFrames = 0
 
    -- another scan or a stop took the minimap over: leave it alone
    local function tOwn()
       return MinimapScanner.MinimapScanFastRunning == true and MinimapScanner.MinimapScanFastStartedAt == tStamp
    end
 
-   local function tFinish()
+   -- aComplete: all points were read; a broken off check says nothing about what is gone
+   local function tFinish(aComplete)
       if tDone then return end
       tDone = true
       local tStillOwn = tOwn()
@@ -1830,13 +2117,35 @@ function MinimapScanner:GatherWatchCheck()
          MinimapScanner.MinimapScanFastRunning = false
          MinimapScanner.MinimapScanFastStartedAt = nil
       end
-      MinimapScanner.noMouseOverNotification = nil
-      tWatchLog("first", "first check: spawns=" .. #tSpawns .. " read=" .. tRead .. " finds=" .. #tFinds)
-      if #tFinds > 0 then
-         tWatchLog("hit", "first find: spawns=" .. #tSpawns .. " read=" .. tRead .. " dist=" .. math.floor(tFinds[1].dist))
-         tAnnounce(tFinds)
+      -- the world object under the cursor shows its tooltip again now: it was there before, so it is not said again
+      C_Timer.After(0.5, function()
+         if MinimapScanner.MinimapScanFastRunning ~= true and MinimapScanner.IsMMScanning ~= true then MinimapScanner.noMouseOverNotification = nil end
+      end)
+
+      local tFinds = tGroupHits(tHits)
+      local x, y = UnitPosition("player")
+      for _, f in ipairs(tFinds) do
+         f.dist = math.sqrt((f.x - (x or px)) ^ 2 + (f.y - (y or py)) ^ 2)
+         f.name = tSpawnNames(tSpawns, f)
       end
+      table.sort(tFinds, function(a, b) return a.dist < b.dist end)
+      if aOnResult then tAnnounced = {} end
+      local tNew = tNewFinds(tFinds, aComplete and tRead or {})
+      tWatchReads, tWatchHits = tWatchReads + #tRead, tWatchHits + #tHits
+      local tText = "spawns=" .. #tSpawns .. " read=" .. #tRead .. " hits=" .. #tHits .. " finds=" .. #tFinds .. " new=" .. #tNew
+         .. " radius=" .. math.floor(tRadius) .. " frames=" .. tFrames .. " index=" .. tostring(tIndexed) .. " complete=" .. tostring(aComplete == true)
+      dprint("gatherWatch", tText, "at", math.floor(px), math.floor(py), "session", tWatchReads, tWatchHits)
+      tTrace(tText .. " at " .. math.floor(px) .. " " .. math.floor(py))
+      tWatchLog("first", "first check: " .. tText)
+      if #tFinds > 0 then
+         tWatchLog("hit", "first find: " .. tText .. " dist=" .. math.floor(tFinds[1].dist))
+      end
+      if #tNew > 0 then tAnnounce(tNew) end
+      if aOnResult then pcall(aOnResult, #tFinds) end
    end
+
+   -- safety net: whatever happens, the minimap comes back
+   C_Timer.After(6, function() tFinish(false) end)
 
    local ok = pcall(function()
       for _, v in ipairs({ Minimap:GetChildren() }) do
@@ -1861,58 +2170,143 @@ function MinimapScanner:GatherWatchCheck()
       Minimap:SetAlpha(0)
       Minimap:SetSize(tWidth * WATCH_SCALE, tHeight * WATCH_SCALE)
    end)
-   if not ok then tFinish() return end
+   if not ok then tFinish(false) return false end
 
+   -- One point per frame: the minimap is moved so that the point lies under the resting cursor, the next frame tells whether the game
+   -- names something there. The game looks again only when the minimap MOVES under the cursor (measured 12.12.2026; its own point query
+   -- Minimap:UpdateMouseoverAtPoint and the soft cursor mode gave nothing at all in build 71346, so they are not used).
    local tCursorX, tCursorY = GetCursorPosition()
-   local tIndex = 0
-
+   local tNudge = 0
    local function tPlace(aSpawn)
       local x, y = UnitPosition("player")
-      local radius = C_Minimap.GetViewRadius()
-      if type(x) ~= "number" or type(radius) ~= "number" or radius <= 0 then return false end
-      local north, east = aSpawn.x - x, y - aSpawn.y
-      local dist = math.sqrt(north * north + east * east)
-      if dist > radius * 0.92 then return false end
-      if dist < WATCH_PET_YD and UnitExists("pet") then return false end
-      local unit = tWidth * WATCH_SCALE / 2 / radius
-      local scale = Minimap:GetEffectiveScale()
+      tRadius = C_Minimap.GetViewRadius()
+      if type(x) ~= "number" or type(tRadius) ~= "number" or tRadius <= 0 then error("no position") end
+      local tNorth, tEast = aSpawn.x - x, y - aSpawn.y
+      local tDist = math.sqrt(tNorth * tNorth + tEast * tEast)
+      if tDist > tRadius * 0.95 or (tDist < WATCH_PET_YD and UnitExists("pet")) then return false end
+      for i = 1, 4 do
+         local mx, my = UnitPosition("party" .. i)
+         if type(mx) == "number" and (mx - aSpawn.x) ^ 2 + (my - aSpawn.y) ^ 2 <= WATCH_PARTY_YD ^ 2 then return false end
+      end
+      local tUnit = tWidth * WATCH_SCALE / 2 / tRadius
+      local tScale = Minimap:GetEffectiveScale()
+      tNudge = 1 - tNudge   -- always a real move, also when the same point is asked again
       Minimap:ClearAllPoints()
-      Minimap:SetPoint("CENTER", UIParent, "BOTTOMLEFT", tCursorX / scale - east * unit, tCursorY / scale - north * unit)
-      return dist
+      Minimap:SetPoint("CENTER", UIParent, "BOTTOMLEFT", tCursorX / tScale - tEast * tUnit + tNudge, tCursorY / tScale - tNorth * tUnit)
+      return true
    end
 
-   local function tNext()
-      if tDone then return end
-      if not tOwn() or tCursorBusy() then tFinish() return end
-      tIndex = tIndex + 1
-      local tSpawn = tSpawns[tIndex]
-      if not tSpawn or tIndex > WATCH_MAX_POINTS then tFinish() return end
-      local tOk, tDist = pcall(tPlace, tSpawn)
-      if not tOk then tFinish() return end
-      if not tDist then tNext() return end
-      C_Timer.After(0, function()
-         if tDone or not tOwn() then tFinish() return end
-         local tPresent = tSomethingUnderCursor()
-         tRead = tRead + 1
-         local tKnown
-         for k, v in pairs(tAnnounced) do
-            if (v.x - tSpawn.x) ^ 2 + (v.y - tSpawn.y) ^ 2 <= WATCH_SAME_YD ^ 2 then tKnown = k break end
+   local tList
+   local tAnswered, tVerify = {}, {}
+   local tPointIndex, tVerifyIndex = 0, 0
+
+   -- true when the check may go on; otherwise it has ended
+   local function tGoOn()
+      if tDone then return false end
+      if not tOwn() or tCursorBusy() then tFinish(false) return false end
+      tFrames = tFrames + 1
+      return true
+   end
+   local function tGuard(aFn)
+      return function()
+         if not tGoOn() then return end
+         local tOk, tErr = pcall(aFn)
+         if not tOk then
+            tTrace("check error: " .. tostring(tErr))
+            tFinish(false)
          end
-         if not tPresent then
-            if tKnown then tAnnounced[tKnown] = nil end
-         elseif not tKnown then
-            tAnnounced[tSpawn.x .. ":" .. tSpawn.y] = { x = tSpawn.x, y = tSpawn.y }
-            tFinds[#tFinds + 1] = { x = tSpawn.x, y = tSpawn.y, dist = tDist, name = tSpawnNames(tSpawns, tSpawn) }
+      end
+   end
+   local function tWait(aFrames, aThen)
+      C_Timer.After(0, tGuard(function()
+         if aFrames <= 1 then aThen() else tWait(aFrames - 1, aThen) end
+      end))
+   end
+
+   -- second pass: the new hits and their neighbours in the order of asking, each held for some frames. So an answer that came a
+   -- frame late is credited to the right point.
+   local function tVerifyNext()
+      tVerifyIndex = tVerifyIndex + 1
+      local s = tList[tVerify[tVerifyIndex] or 0]
+      if not s then tFinish(true) return end
+      if not tPlace(s) then tVerifyNext() return end
+      local function tHold(aLeft)
+         tWait(1, function()
+            if aLeft > 1 then
+               tPlace(s)
+               tHold(aLeft - 1)
+            else
+               if tSomethingUnderCursor() then tHits[#tHits + 1] = s end
+               tVerifyNext()
+            end
+         end)
+      end
+      tHold(WATCH_VERIFY_FRAMES)
+   end
+
+   local function tFirstPassDone()
+      if #tRead >= 8 and #tAnswered == #tRead then
+         tWatchLog("all", "every point answered: read=" .. #tRead)
+         tTrace("every point answered")
+         tFinish(false)
+         return
+      end
+      if #tAnswered > 0 then
+         local tParts = {}
+         for i = 1, math.min(#tAnswered, 12) do tParts[i] = tAnswered[i] .. ":" .. math.floor(math.sqrt(tList[tAnswered[i]].d or 0)) .. "yd" end
+         tTrace("first pass answered " .. #tAnswered .. " of " .. #tRead .. " " .. table.concat(tParts, " "))
+      end
+      local tWanted = {}
+      for _, n in ipairs(tAnswered) do
+         local s, tKnown = tList[n], false
+         for _, a in ipairs(tAnnounced) do
+            if (a.x - s.x) ^ 2 + (a.y - s.y) ^ 2 <= WATCH_SAME_YD ^ 2 then tKnown = true end
          end
-         tNext()
+         if tKnown and not aOnResult then
+            tHits[#tHits + 1] = s   -- said already: still there, no second look needed
+         else
+            for k = n - 1, n + 1 do
+               if tList[k] and not tWanted[k] and #tVerify < 18 then
+                  tWanted[k] = true
+                  tVerify[#tVerify + 1] = k
+               end
+            end
+         end
+      end
+      tVerifyNext()
+   end
+
+   local function tNextPoint()
+      tPointIndex = tPointIndex + 1
+      local s = tList[tPointIndex]
+      if not s or GetTime() - tStamp > WATCH_MAX_SECONDS then
+         -- one frame more: the answer of the last point may come late as well
+         local tLast = math.min(tPointIndex, #tList + 1) - 1
+         tWait(1, function()
+            if tLast > 0 and tAnswered[#tAnswered] ~= tLast and tSomethingUnderCursor() then tAnswered[#tAnswered + 1] = tLast end
+            tFirstPassDone()
+         end)
+         return
+      end
+      if not tPlace(s) then tNextPoint() return end
+      tWait(1, function()
+         tRead[#tRead + 1] = s
+         if not tLastRead[s.key] then tLastReadCount = tLastReadCount + 1 end
+         if tLastReadCount > 3000 then tLastRead, tLastReadCount = {}, 1 end
+         tLastRead[s.key] = GetTime()
+         if tSomethingUnderCursor() then tAnswered[#tAnswered + 1] = tPointIndex end
+         tNextPoint()
       end)
    end
 
-   -- safety net: whatever happens, the minimap comes back
-   C_Timer.After(2, tFinish)
    -- the first frames after the minimap arrives under the cursor read empty
-   pcall(tPlace, tSpawns[1])
-   C_Timer.After(0, function() C_Timer.After(0, tNext) end)
+   tWait(1, function()
+      tList = tChoosePoints(tSpawns, C_Minimap.GetViewRadius(), px, py)
+      if not tList[1] then tFinish(false) return end
+      tPlace(tList[1])
+      tWait(WATCH_SETTLE_FRAMES, tNextPoint)
+   end)
+   return true
 end
 
 C_Timer.NewTicker(WATCH_INTERVAL, function()
