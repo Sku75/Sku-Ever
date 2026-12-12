@@ -236,6 +236,12 @@ SkuNav.options = {
 				-- SkuDB.routedata Waypoints+Links; the TBC link half is freed
 				-- after login and the correct per-client wiring lives in
 				-- LoadDefaultMapData.
+				-- [Forever, 11.12.2026] The data reload below deletes the temporary points of a running route (engine route,
+				-- single engine target). The route has to end first, otherwise the main loop errors 10 times a second.
+				if Sku.isForever and #(SkuSettings:Sub("SkuNav").WaypointsTemporary or {}) > 0 then
+					SkuNav:EndFollowingWpOrRt()
+					SkuNav:ClearWaypointsTemporary(true)
+				end
 				SkuNav:LoadDefaultMapData(true)
 				SkuNav:CreateWaypointCache()
 

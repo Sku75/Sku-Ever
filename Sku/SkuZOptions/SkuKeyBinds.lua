@@ -230,6 +230,12 @@ SkuOptions.skuDefaultKeyBindings = {
 if Sku.isForever then
    SkuOptions.skuDefaultKeyBindings["SKU_KEY_FEEDPET"] = {key = "", object = "SkuCore", func = "UpdateFeedPetBinding",}
 end
+-- Forever only: route to quick waypoint 1..3 (SkuNav/EngineRoute.lua, StartRouteToQuickWP).
+if Sku.isForever then
+   for x = 1, 3 do
+      SkuOptions.skuDefaultKeyBindings["SKU_KEY_QUICKWP"..x.."ROUTE"] = {key = "ALT-SHIFT-F"..(x + 4), object = "SkuNav", func = "CreateSkuNavMain",}
+   end
+end
 -- Default keys for the first five Sku focus slots (numeric keypad). The bare key
 -- CALLS the focus (FOCUSGET), CTRL + the same key SETS/captures it (FOCUSSET), so a
 -- new player has a usable focus block without configuring anything. Slots 6-8 stay

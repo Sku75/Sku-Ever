@@ -1666,3 +1666,257 @@ function MinimapScanner:OnDisable()
       MinimapScanner.minimapScannerFrame:SetScript("OnUpdate", nil)
    end
 end
+
+---------------------------------------------------------------------------------------------------------------------------------------
+-- [Forever, Fundstellen-Wache, 11.12.2026] While a gathering search is on, the known herb and ore spawns near the player are
+-- asked ONE BY ONE: the minimap is moved so that the spawn point lies under the resting cursor and the game is asked whether it
+-- names anything there. The game's text is never read nor spoken (it is secret on WoW Forever and carries mobs and other dots):
+-- a dot ON a known spawn point is taken as the resource and named from Sku's own spawn data. All tracking filters except the
+-- searches (spells) are off for the moment of the check. On by default (ressourceScanning.autoGatherCheck).
+local WATCH_INTERVAL = 3        -- seconds between two checks
+local WATCH_MAX_POINTS = 12     -- spawn points per check (one frame each)
+local WATCH_SCALE = 2           -- minimap enlarged during the check: a point covers fewer yards
+local WATCH_SAME_YD = 15        -- spawn points this close are one find
+local WATCH_PET_YD = 10         -- with a pet out, points this close would name the pet
+local WATCH_FORGET_YD = 350
+local WATCH_MAX_FINDS = 3       -- finds said per check; find 1, 2, 3 go to "Schnellwegpunkt" 1, 2, 3
+local SPELL_HERBS, SPELL_ORE = 2383, 2580
+
+local tAnnounced = {}           -- [key] = {x, y}: said already, said again only after a read there was empty or the player left
+local tLogged = {}
+local tCursorCentred = false
+
+local function tWatchLog(aKey, aText)
+   if tLogged[aKey] then return end
+   tLogged[aKey] = true
+   if SkuErrorLog and SkuErrorLog.Log then pcall(function() SkuErrorLog:Log("gatherWatch", aText) end) end
+end
+
+local function tGatherSearches()
+   local tHerbs, tOre = false, false
+   if not (C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo) then return false, false end
+   for i = 1, C_Minimap.GetNumTrackingTypes() do
+      local info = C_Minimap.GetTrackingInfo(i)
+      if type(info) == "table" and info.active then
+         if info.spellID == SPELL_HERBS then tHerbs = true end
+         if info.spellID == SPELL_ORE then tOre = true end
+      end
+   end
+   return tHerbs, tOre
+end
+
+local function tCursorBusy()
+   if InCombatLockdown() or SkuCore.inCombat == true then return true end
+   if SpellIsTargeting and SpellIsTargeting() then return true end
+   if GetCursorInfo and GetCursorInfo() ~= nil then return true end
+   if IsMouseButtonDown and IsMouseButtonDown() then return true end
+   if IsMouselooking and IsMouselooking() then return true end
+   return false
+end
+
+-- whether the game names anything under the cursor; the text itself is not touched
+local function tSomethingUnderCursor()
+   local tPresent = false
+   pcall(function()
+      local data = C_TooltipInfo.GetMinimapMouseover()
+      if type(data) == "table" and type(data.lines) == "table" then tPresent = #data.lines > 0 end
+   end)
+   return tPresent
+end
+
+-- the resource names of the spawn data around a find, at most two ("Silberblatt oder Friedensblume")
+local function tSpawnNames(aSpawns, aAt)
+   local tSet, tList = {}, {}
+   for _, s in ipairs(aSpawns) do
+      if (s.x - aAt.x) ^ 2 + (s.y - aAt.y) ^ 2 <= WATCH_SAME_YD ^ 2 then
+         for n in pairs(s.names or {}) do tSet[n] = true end
+      end
+   end
+   for n in pairs(tSet) do tList[#tList + 1] = n end
+   table.sort(tList)
+   return table.concat(tList, " " .. Sku.deEn("oder", "or", "ou") .. " ", 1, math.min(#tList, 2))
+end
+
+local function tAnnounce(aFinds)
+   local tParts = {}
+   for i = 1, math.min(#aFinds, WATCH_MAX_FINDS) do
+      local f = aFinds[i]
+      tParts[#tParts + 1] = f.name .. " " .. SkuNav.Geo:GetDirectionToAsString(f.x, f.y) .. " " .. math.floor(f.dist) .. " " .. L["Meter"]
+   end
+   -- engine = 2: Blizzard TTS. Without it the line goes to the recorded-audio voice, which has no resource names.
+   pcall(function() SkuOptions.Voice:OutputStringBTtts(table.concat(tParts, ", "), { overwrite = false, wait = true, length = 0.2, engine = 2 }) end)
+   pcall(function()
+      local tAreaId = SkuNav.Geo:GetCurrentAreaId()
+      local tContinentId = select(3, SkuNav.Geo:GetAreaData(tAreaId)) or -1
+      -- in the order they were said; a waypoint without a new find keeps its old place
+      for i = 1, math.min(#aFinds, WATCH_MAX_FINDS) do
+         SkuNav:SetWaypoint(L["Quick waypoint"] .. ";" .. i, {
+            ["contintentId"] = tContinentId,
+            ["areaId"] = tAreaId,
+            ["worldX"] = aFinds[i].x,
+            ["worldY"] = aFinds[i].y,
+            ["createdAt"] = GetTime(),
+            ["createdBy"] = "SkuCore",
+            ["size"] = 1,
+         })
+      end
+   end)
+end
+
+function MinimapScanner:GatherWatchCheck()
+   if not Sku.isForever or not MinimapScanner:IsEnabled() then return end
+   if SkuSettings:Sub("SkuCore").ressourceScanning.autoGatherCheck ~= true then return end
+   if MinimapScanner.MinimapScanFastRunning == true or MinimapScanner.IsMMScanning == true then return end
+   if tCursorBusy() or UnitOnTaxi("player") or UnitIsDeadOrGhost("player") then return end
+   if not (C_TooltipInfo and C_TooltipInfo.GetMinimapMouseover and C_Minimap.GetViewRadius) then return end
+   local tHerbs, tOre = tGatherSearches()
+   if not (tHerbs or tOre) then return end
+   local px, py = UnitPosition("player")
+   if type(px) ~= "number" then return end
+   if not (SkuNav.Engine and SkuNav.Engine.GatherSpawns) then return end
+
+   for k, v in pairs(tAnnounced) do
+      if (v.x - px) ^ 2 + (v.y - py) ^ 2 > WATCH_FORGET_YD ^ 2 then tAnnounced[k] = nil end
+   end
+   local tSpawns = SkuNav.Engine:GatherSpawns(tHerbs, tOre, px, py, 230)
+   if #tSpawns == 0 then return end
+
+   if not tCursorCentred then
+      tCursorCentred = true
+      pcall(SkuCore.GameWorldObjects.GameWorldObjectsCenterMouseCursor, SkuCore.GameWorldObjects, 0.3)
+      return
+   end
+
+   local tStamp = GetTime()
+   MinimapScanner.MinimapScanFastRunning = true
+   MinimapScanner.MinimapScanFastStartedAt = tStamp
+   MinimapScanner.noMouseOverNotification = true
+
+   local tZoom, tRotate = Minimap:GetZoom(), GetCVar("rotateMinimap")
+   local tWidth, tHeight = Minimap:GetSize()
+   local tAlpha, tTipAlpha = Minimap:GetAlpha(), GameTooltip:GetAlpha()
+   local tStrata, tLevel = MinimapCluster:GetFrameStrata(), MinimapCluster:GetFrameLevel()
+   local tClicks = Minimap.IsMouseClickEnabled == nil or Minimap:IsMouseClickEnabled()
+   local tPoints, tHidden = {}, {}
+   for i = 1, Minimap:GetNumPoints() do tPoints[i] = { Minimap:GetPoint(i) } end
+   local tFilters = {}
+   local tDone = false
+   local tFinds, tRead = {}, 0
+
+   -- another scan or a stop took the minimap over: leave it alone
+   local function tOwn()
+      return MinimapScanner.MinimapScanFastRunning == true and MinimapScanner.MinimapScanFastStartedAt == tStamp
+   end
+
+   local function tFinish()
+      if tDone then return end
+      tDone = true
+      local tStillOwn = tOwn()
+      pcall(Minimap.SetSize, Minimap, tWidth, tHeight)
+      pcall(function()
+         Minimap:ClearAllPoints()
+         for _, p in ipairs(tPoints) do Minimap:SetPoint(p[1], p[2], p[3], p[4], p[5]) end
+      end)
+      pcall(MinimapCluster.SetFrameStrata, MinimapCluster, tStrata)
+      pcall(MinimapCluster.SetFrameLevel, MinimapCluster, tLevel)
+      pcall(Minimap.SetMouseClickEnabled, Minimap, tClicks)
+      for _, v in ipairs(tHidden) do pcall(v.Show, v) end
+      for _, i in ipairs(tFilters) do pcall(C_Minimap.SetTracking, i, true) end
+      pcall(Minimap.SetZoom, Minimap, tZoom)
+      pcall(Minimap.SetAlpha, Minimap, tAlpha)
+      if tRotate == "1" then pcall(SetCVar, "rotateMinimap", "1") end
+      C_Timer.After(0.1, function() GameTooltip:SetAlpha(tTipAlpha) end)
+      if tStillOwn then
+         MinimapScanner.MinimapScanFastRunning = false
+         MinimapScanner.MinimapScanFastStartedAt = nil
+      end
+      MinimapScanner.noMouseOverNotification = nil
+      tWatchLog("first", "first check: spawns=" .. #tSpawns .. " read=" .. tRead .. " finds=" .. #tFinds)
+      if #tFinds > 0 then
+         tWatchLog("hit", "first find: spawns=" .. #tSpawns .. " read=" .. tRead .. " dist=" .. math.floor(tFinds[1].dist))
+         tAnnounce(tFinds)
+      end
+   end
+
+   local ok = pcall(function()
+      for _, v in ipairs({ Minimap:GetChildren() }) do
+         if v:IsShown() then
+            tHidden[#tHidden + 1] = v
+            pcall(v.Hide, v)
+         end
+      end
+      for i = 1, C_Minimap.GetNumTrackingTypes() do
+         local info = C_Minimap.GetTrackingInfo(i)
+         if type(info) == "table" and info.active and info.type ~= "spell" then
+            tFilters[#tFilters + 1] = i
+            C_Minimap.SetTracking(i, false)
+         end
+      end
+      if tRotate == "1" then SetCVar("rotateMinimap", "0") end
+      Minimap:SetZoom(0)
+      MinimapCluster:SetFrameStrata("HIGH")
+      MinimapCluster:SetFrameLevel(9002)
+      Minimap:SetMouseClickEnabled(false)
+      GameTooltip:SetAlpha(0)
+      Minimap:SetAlpha(0)
+      Minimap:SetSize(tWidth * WATCH_SCALE, tHeight * WATCH_SCALE)
+   end)
+   if not ok then tFinish() return end
+
+   local tCursorX, tCursorY = GetCursorPosition()
+   local tIndex = 0
+
+   local function tPlace(aSpawn)
+      local x, y = UnitPosition("player")
+      local radius = C_Minimap.GetViewRadius()
+      if type(x) ~= "number" or type(radius) ~= "number" or radius <= 0 then return false end
+      local north, east = aSpawn.x - x, y - aSpawn.y
+      local dist = math.sqrt(north * north + east * east)
+      if dist > radius * 0.92 then return false end
+      if dist < WATCH_PET_YD and UnitExists("pet") then return false end
+      local unit = tWidth * WATCH_SCALE / 2 / radius
+      local scale = Minimap:GetEffectiveScale()
+      Minimap:ClearAllPoints()
+      Minimap:SetPoint("CENTER", UIParent, "BOTTOMLEFT", tCursorX / scale - east * unit, tCursorY / scale - north * unit)
+      return dist
+   end
+
+   local function tNext()
+      if tDone then return end
+      if not tOwn() or tCursorBusy() then tFinish() return end
+      tIndex = tIndex + 1
+      local tSpawn = tSpawns[tIndex]
+      if not tSpawn or tIndex > WATCH_MAX_POINTS then tFinish() return end
+      local tOk, tDist = pcall(tPlace, tSpawn)
+      if not tOk then tFinish() return end
+      if not tDist then tNext() return end
+      C_Timer.After(0, function()
+         if tDone or not tOwn() then tFinish() return end
+         local tPresent = tSomethingUnderCursor()
+         tRead = tRead + 1
+         local tKnown
+         for k, v in pairs(tAnnounced) do
+            if (v.x - tSpawn.x) ^ 2 + (v.y - tSpawn.y) ^ 2 <= WATCH_SAME_YD ^ 2 then tKnown = k break end
+         end
+         if not tPresent then
+            if tKnown then tAnnounced[tKnown] = nil end
+         elseif not tKnown then
+            tAnnounced[tSpawn.x .. ":" .. tSpawn.y] = { x = tSpawn.x, y = tSpawn.y }
+            tFinds[#tFinds + 1] = { x = tSpawn.x, y = tSpawn.y, dist = tDist, name = tSpawnNames(tSpawns, tSpawn) }
+         end
+         tNext()
+      end)
+   end
+
+   -- safety net: whatever happens, the minimap comes back
+   C_Timer.After(2, tFinish)
+   -- the first frames after the minimap arrives under the cursor read empty
+   pcall(tPlace, tSpawns[1])
+   C_Timer.After(0, function() C_Timer.After(0, tNext) end)
+end
+
+C_Timer.NewTicker(WATCH_INTERVAL, function()
+   if not (Sku.isForever and SkuCore.MinimapScanner) then return end
+   local ok, err = pcall(MinimapScanner.GatherWatchCheck, MinimapScanner)
+   if not ok then tWatchLog("error", "error: " .. tostring(err)) end
+end)

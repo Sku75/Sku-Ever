@@ -2,6 +2,32 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.75 (12.12.2026)
+
+### Kurzfassung
+- Neu: Fundstellen-Suche. Bei eingeschalteter Kräuter- oder Erzsuche sagt Sku gefundene Kräuter und Erze mit Name, Richtung und Metern an. Standardmäßig an.
+- Neu: Die Funde einer Ansage liegen auf Schnellwegpunkt 1, 2 und 3 (Umschalt+F5 bis F7).
+- Neu: Alt+Umschalt+F5 bis F7 startet eine Route zum Schnellwegpunkt 1 bis 3.
+- Behoben: Der Schalter "Wegpunkte für Kräuter und Bergbau anzeigen" führte bei laufender Route zu "zu viele Fehler".
+- Im Spiel nur wenig getestet. Enthält alles aus 0.74.
+
+### Fundstellen-Suche
+Was: Alle 3 Sekunden prüft Sku bekannte Fundstellen in der Nähe. Liegt dort ein Punkt auf der Minikarte, kommt die Ansage. Ausschalten: Einstellungen > Scan > Ressourcen Scan > "Fundstellen automatisch prüfen".
+Wichtig: Gefundene Punkte überschreiben Schnellwegpunkt 1 bis 3, auch selbst gesetzte. Liegt zufällig ein anderer Punkt auf einer bekannten Fundstelle, wird er als Kraut oder Erz benannt. Ob das Spiel dabei stockt, ist im Spiel noch nicht gemessen.
+Wie: SkuCore/minimapScanner.lua, SkuNav/EngineRoute.lua, SkuCore/Options.lua.
+
+### Route zu den Schnellwegpunkten
+Was: Alt+Umschalt+F5, F6, F7. Sku nimmt die Engine-Route, sonst die nahe Route; unter 15 Metern nur das Signal. Die Tasten lassen sich in den Tastenbelegungen unter "Schnellwegpunkte" ändern.
+Wie: SkuNav/EngineRoute.lua, SkuNav/Core.lua, SkuZOptions/SkuKeyBinds.lua, Sprachdateien.
+
+### Fehler beim Wegpunkte-Schalter
+Was: Der Schalter beendet eine laufende Route jetzt vorher.
+Wie: SkuNav/Options.lua.
+
+### Downloads
+- Sku-Ever-0.75.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.74.
+
 ## Sku-Ever 0.74 (12.12.2026)
 
 ### Kurzfassung

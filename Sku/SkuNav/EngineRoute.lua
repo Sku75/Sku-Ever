@@ -1755,6 +1755,32 @@ local function tOfferedByCatalog(aList, w)
 	return false
 end
 
+-- [Forever, Fundstellen-Wache, 11.12.2026] known herb and ore spawns of the player's group around a point, nearest first (for
+-- SkuCore/minimapScanner.lua). Loads the group's data addon only, no zone is decoded.
+function Engine:GatherSpawns(aHerbs, aOre, px, py, aRadius)
+	local rList, tSeen = {}, {}
+	local tNameField = (Sku.Loc == "deDE") and 3 or 4
+	if not self:Available() then return rList end
+	local tGroup = tGroupAt(px, py)
+	if not tGroup then return rList end
+	local tMax = aRadius * aRadius
+	for _, t in ipairs((_G.SkuEngineTargets and _G.SkuEngineTargets[tGroup.key]) or {}) do
+		if (aHerbs and t[5] == "Kraut") or (aOre and t[5] == "Erzvorkommen") then
+			local d = (t[1] - px) ^ 2 + (t[2] - py) ^ 2
+			local k = t[1] .. ":" .. t[2]
+			if d <= tMax then
+				if not tSeen[k] then
+					tSeen[k] = {x = t[1], y = t[2], d = d, names = {}}
+					rList[#rList + 1] = tSeen[k]
+				end
+				tSeen[k].names[t[tNameField]] = true
+			end
+		end
+	end
+	table.sort(rList, function(a, b) return a.d < b.d end)
+	return rList
+end
+
 -- Targets of this group that Sku cannot reach. aReachable = set of Sku waypoint names that Sku can reach from the player
 -- (from the route list's own search); a target counts as reachable by Sku when such a waypoint lies near it.
 function Engine:ListTargets(aReachable)
@@ -2102,6 +2128,59 @@ if Sku.isForever and C_Timer and C_Timer.NewTicker then
 	end)
 end
 
+-- [Forever, 12.12.2026] a route to a point without a picked floor: where the player's floor is unclear every floor at the player
+-- is tried, the shortest route wins (used by the corpse run and by the route keys of the quick waypoints)
+local function tAnyFloorRoute(x, y)
+	local pts, why, len, zs = Engine:Route(x, y, nil, nil)
+	if not pts and why == "height_unknown" then
+		for _, z in ipairs(Engine:FloorChoices() or {}) do
+			local p2, _, l2, z2 = Engine:Route(x, y, type(z) == "table" and z.z or z, nil)
+			if p2 and (not len or l2 < len) then pts, len, zs = p2, l2, z2 end
+		end
+	end
+	return pts, why, len, zs
+end
+
+-- [Forever, 12.12.2026] Alt+Shift+F5..F7: walk to quick waypoint 1..3 on a route instead of the straight beacon (the finds of the
+-- gather watch lie there). Engine route first, it ends on the point itself; where the engine has none, Sku's close route.
+if Sku.isForever then
+	local DIRECT_YD = 15   -- yd: this close the beacon is enough
+	function SkuNav:StartRouteToQuickWP(aNumber)
+		local tName = L["Quick waypoint"] .. ";" .. aNumber
+		local tSet = SkuSettings:Sub("SkuNav")
+		local wp = SkuNav:GetWaypointData2(tName)
+		local px, py = UnitPosition("player")
+		if tSet.routeRecording == true or not (wp and wp.worldX and type(px) == "number") then
+			SkuOptions.Voice:OutputStringBTtts(L["Error"], false, true, 0.3, true)
+			return
+		end
+		local x, y = wp.worldX, wp.worldY
+		if math.sqrt((x - px) ^ 2 + (y - py) ^ 2) < DIRECT_YD then
+			SkuNav:EndFollowingWpOrRt()
+			SkuNav:SelectWP(tName)
+			return
+		end
+		if Engine:PlayerInZone() and Engine:PointInZone(x, y) then
+			local pts, why, len, zs = tAnyFloorRoute(x, y)
+			if pts then
+				pts[#pts + 1] = {x, y}   -- the last point is the waypoint itself
+				if zs then zs[#pts] = zs[#pts - 1] end
+				tLog("quick waypoint route", aNumber, "length", math.floor(len or 0), "points", #pts)
+				SkuNav.RouteFollowOnAction({name = tName}, {engineTarget = {points = pts, zs = zs}}, tName)
+				return
+			end
+			tLog("quick waypoint route: no engine route", tostring(why))
+		end
+		SkuNav:EndFollowingWpOrRt()
+		if SkuNav:StartCloseRouteToWaypoint(tName) then
+			SkuOptions.Voice:OutputStringBTtts(L["Metaroute folgen gestartet"], false, true, 0.2)
+			SkuDispatcher:TriggerSkuEvent("SKU_CLOSEROUTE_STARTED")
+		else
+			SkuOptions.Voice:OutputStringBTtts((Sku.Loc == "deDE") and "Keine Route gefunden" or "No route found", false, true, 0.3, true)
+		end
+	end
+end
+
 -- [Corpse run, Engine 18.17, 05.12.2026] Sku's corpse run (SkuNav:ProcessPlayerDead) only knows Sku's own routes. Where Sku has none
 -- (the new areas: Flusslande, ...), it selects the corpse (Quick waypoint 4) as one single waypoint: a straight line of up to thousands
 -- of yards, through mountains and water. Then the engine computes the way to the corpse, as for a picked engine target; the route
@@ -2111,17 +2190,6 @@ if Sku.isForever and SkuNav.ProcessPlayerDead then
 	local CORPSE_MIN = 30   -- yd: a corpse this close needs no route
 	local tCorpseTried = false
 	local tSkuDead = SkuNav.ProcessPlayerDead
-	local function tCorpseRoute(x, y)
-		local pts, why, len, zs = Engine:Route(x, y, nil, nil)
-		if not pts and why == "height_unknown" then
-			-- the floor question of a picked target, without asking: every floor at the player is tried, the shortest route wins
-			for _, z in ipairs(Engine:FloorChoices() or {}) do
-				local p2, _, l2, z2 = Engine:Route(x, y, type(z) == "table" and z.z or z, nil)
-				if p2 and (not len or l2 < len) then pts, len, zs = p2, l2, z2 end
-			end
-		end
-		return pts, why, len, zs
-	end
 	local tPending = false   -- Sku chose the straight line, the engine route is still to be started
 	SkuNav.ProcessPlayerDead = function(self, ...)
 		local tGhost = UnitIsGhost("player")
@@ -2145,7 +2213,7 @@ if Sku.isForever and SkuNav.ProcessPlayerDead then
 		local px, py = UnitPosition("player")
 		if not (wp and wp.worldX and type(px) == "number" and Engine:Available()) then return r end
 		if math.sqrt((wp.worldX - px) ^ 2 + (wp.worldY - py) ^ 2) < CORPSE_MIN then return r end
-		local pts, why, len, zs = tCorpseRoute(wp.worldX, wp.worldY)
+		local pts, why, len, zs = tAnyFloorRoute(wp.worldX, wp.worldY)
 		if not pts then
 			tLog("corpse run: no route", tostring(why))
 			return r

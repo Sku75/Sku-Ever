@@ -182,6 +182,12 @@ SkuCore.options = {
 					desc = "",
 					type = "toggle",
 				},
+				autoGatherCheck = {
+					order = 6,
+					name = Sku.deEn("Fundstellen automatisch prüfen", "Check known nodes automatically", "Vérifier les gisements connus"),
+					desc = "",
+					type = "toggle",
+				},
 			},
 		},
 		readAllTooltips = {
@@ -634,6 +640,7 @@ SkuCore.defaults = {
 		gasCollector = {},
 		scanAccuracyS = 3,
 		notifyOnRessources = false,
+		autoGatherCheck = true,
 	},
 	classes = {
 		hunter = {
@@ -707,6 +714,7 @@ SkuSettings:Register("SkuCore", {
 	["scanBackgroundSound"]                       = { scope = "profile", default = "tools-ratchet.mp3", type = "string" },
 	["ressourceScanning.scanAccuracyS"]           = { scope = "profile", default = 3, type = "number" },
 	["ressourceScanning.notifyOnRessources"]      = { scope = "profile", default = false, type = "boolean" },
+	["ressourceScanning.autoGatherCheck"]         = { scope = "profile", default = true,  type = "boolean" },
 	["readAllTooltips"]                           = { scope = "profile", default = false, type = "boolean" },
 	["interactMove"]                              = { scope = "profile", default = true, type = "boolean" },
 	-- Combat menu accessibility: open/read/navigate the Sku menu, bags, character sheet
@@ -3034,6 +3042,16 @@ function SkuCore:MenuBuilder(aParentEntry)
 			{ label = L["Addons"], members = {
 				"SKU_KEY_OPENATLASLOOT", "SKU_KEY_OPENDAMAGEMETER", }, },
 		}
+
+		if Sku.isForever then
+			for _, tGroup in ipairs(tKeyBindGroups) do
+				if tGroup.label == L["Schnellwegpunkte"] then
+					for x = 1, 3 do
+						table.insert(tGroup.members, "SKU_KEY_QUICKWP"..x.."ROUTE")
+					end
+				end
+			end
+		end
 
 		local tGrouped = {}
 		for _, tGroup in ipairs(tKeyBindGroups) do

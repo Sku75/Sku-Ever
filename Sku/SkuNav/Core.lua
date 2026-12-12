@@ -3495,6 +3495,13 @@ function SkuNav:CreateSkuNavMain()
 		if SkuOptions:SkuKeyBindsMatchKey(a, "SKU_KEY_QUICKWP4SET") then
 			SkuNav:UpdateQuickWP(L["Quick waypoint"]..";4")
 		end		
+		if Sku.isForever and SkuNav.StartRouteToQuickWP then
+			for x = 1, 3 do
+				if SkuOptions:SkuKeyBindsMatchKey(a, "SKU_KEY_QUICKWP"..x.."ROUTE") then
+					SkuNav:StartRouteToQuickWP(x)
+				end
+			end
+		end
 		
 	end)
 	tFrame:Hide()
@@ -3529,6 +3536,11 @@ function SkuNav:CreateSkuNavMain()
 	tBindNavKey("SKU_KEY_QUICKWP3SET")
 	tBindNavKey("SKU_KEY_QUICKWP4")
 	tBindNavKey("SKU_KEY_QUICKWP4SET")
+	if Sku.isForever then
+		for x = 1, 3 do
+			tBindNavKey("SKU_KEY_QUICKWP"..x.."ROUTE")
+		end
+	end
 end
 
 --------------------------------------------------------------------------------------------------------------------------------------
