@@ -2,6 +2,27 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.73 (12.12.2026)
+
+### Kurzfassung
+- Behoben: Die Qualität (Schlecht, Verbreitet, Selten, Episch und so weiter) steht wieder hinter dem Gegenstandsnamen: in den Taschen, bei der Ausrüstung, bei Shift Pfeil runter, bei AtlasLoot und im Auktionshaus. Gilt, wenn "Qualität anzeigen" eingeschaltet ist.
+- Neu: Geht ein Würfelfenster auf, spielt Sku sofort einen kurzen Ton. Bei mehreren Gegenständen kommt je Gegenstand ein Ton, 0,3 Sekunden versetzt, so lassen sie sich zählen.
+- Neu: Der Tooltip im Würfelfenster nennt die Qualität hinter dem Namen, und die Würfelansage liest sie aus dem Gegenstandslink.
+- Nur ohne Spiel geprüft. Enthält alles aus 0.72.
+
+### Qualität hinter dem Namen
+Was: Sku las die Qualität aus dem Farbcode im Gegenstandslink. WoW Forever schreibt dort keinen Farbcode, sondern die Qualitätsnummer, zum Beispiel "cnIQ4" für episch. Sku fand deshalb nie eine Qualität und sagte keine an. Jetzt liest Sku diese Nummer. Fehlt sie im Link, fragt Sku das Spiel nach der Qualität des Gegenstands.
+Wie: SkuUtil.lua (SkuUtil:ItemQualityString). Alle Stellen, die die Qualität ansagen, nutzen diese eine Funktion.
+
+### Ton beim Würfelfenster
+Was: Die Würfelansage wartet kurz und stellt sich in die Sprachausgabe. Kamen gleichzeitig andere Ansagen, wurde sie oft abgeschnitten. Der neue Ton läuft als eigene Tondatei im Sku-Klangkanal und wird von keiner Ansage abgeschnitten. Er stammt aus dem Beacon-Klangset Notification_soft_100 (von vorn, nah) und liegt fest im Addon, er braucht also keine installierten Klangsets. Die Sprachansage kommt unverändert danach.
+Wie: SkuCore/lootRoll.lua (Ton in LootRoll.OnStart, Qualität im Tooltip und in der Ansage), neue Datei SkuCore/assets/audio/loot_roll.mp3.
+
+### Downloads
+- Sku-Ever-0.73.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.72.
+- Nach dem Update reicht Neuladen nicht: Die neue Tondatei kennt das Spiel erst nach einem Neustart von WoW.
+
 ## Sku-Ever 0.72 (09.12.2026)
 
 ### Kurzfassung

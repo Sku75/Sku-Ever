@@ -40,7 +40,8 @@ local function tRollItem(aRollID)
 	end
 	return {
 		name = tName, count = tCount or 1, link = tLink,
-		quality = (tQuality and _G["ITEM_QUALITY"..tQuality.."_DESC"]) or "",
+		-- the link carries the quality on Forever ("|cnIQ4:"); the roll info is the fallback
+		quality = SkuUtil:ItemQualityString(tLink) or (tQuality and _G["ITEM_QUALITY"..tQuality.."_DESC"]) or "",
 		type = tType or "", subtype = tSubType or "", alFavoriteString = tFavorite,
 		bind = (tBindType and SkuOptions.BindTypeStrings[tBindType]) or (tBindOnPickUp and L["BOP"]) or "",
 		-- canTransmog only exists on WoW Forever (nil elsewhere)
@@ -88,8 +89,25 @@ local function tAnnounce(aRollID, aTry)
 	end)
 end
 
+-- One short tone per opened roll, played as a sound file of its own: the speech queue cannot cut it, and several rolls
+-- at once (a boss dropping three items) can be counted by ear, since each tone waits 0.3 s behind the one before.
+local tRollToneFile = "Interface\\AddOns\\Sku\\SkuCore\\assets\\audio\\loot_roll.mp3"
+local tNextRollToneAt = 0
+local function tPlayRollTone()
+	local tChannel = SkuOptions.db.profile["SkuOptions"].soundChannels.SkuChannel or "Talking Head"
+	local tNow = GetTime()
+	local tDelay = math.max(0, tNextRollToneAt - tNow)
+	tNextRollToneAt = tNow + tDelay + 0.3
+	if tDelay == 0 then
+		PlaySoundFile(tRollToneFile, tChannel)
+	else
+		C_Timer.After(tDelay, function() PlaySoundFile(tRollToneFile, tChannel) end)
+	end
+end
+
 function LootRoll.OnStart(aRollID)
 	tRolled[aRollID] = nil
+	tPlayRollTone()
 	-- Other announcements that overwrite the speech queue (the soft-target name, see SkuMob) hold back until the roll
 	-- announcement has been spoken: it waits 1.2 s, then needs a few seconds to read out.
 	LootRoll.quietUntil = GetTime() + 9
@@ -169,6 +187,10 @@ function LootRoll.ReadTooltip()
 	if Sku.isForever then
 		-- the scanning tooltip cannot show the item there; the roll's tooltip data can
 		local tLines = SkuCore:TooltipDataLines(C_TooltipInfo.GetLootRollItem(tID) or (tItem.link and C_TooltipInfo.GetHyperlink(tItem.link)))
+		-- the tooltip data carries no quality: it goes behind the name, as for bag items
+		if tLines and tItem.quality ~= "" and SkuSettings:Sub("SkuCore").itemSettings.ShowItemQality == true then
+			tLines[1] = tLines[1].." ("..tItem.quality..")"
+		end
 		tText = tLines and table.concat(tLines, "\r\n")
 	elseif tItem.link then
 		SkuUtil:ResetScanningTooltip()

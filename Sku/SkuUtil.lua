@@ -296,21 +296,17 @@ function SkuUtil:TooltipItemLink(aFirstLineText, ...)
 	end
 end
 
--- Quality description ("Selten", "Episch", ...) for a validated item link, or nil.
--- Derived from the link's colour code, as the original inline copies did.
+-- Quality description ("Selten", "Episch", ...) for an item link, or nil.
+-- WoW Forever writes the quality as a number into the link ("|cnIQ4:|Hitem:..."), not as a colour code, so the
+-- quality comes from that number. Links without it (for example a stripped link) ask the game for the item's quality.
 function SkuUtil:ItemQualityString(aItemLink)
-	if not aItemLink or not ITEM_QUALITY_COLORS then return nil end
-	for x = 0, #ITEM_QUALITY_COLORS do
-		local tItemCol = ITEM_QUALITY_COLORS[x].color:GenerateHexColor()
-		if tItemCol == "ffa334ee" then
-			tItemCol = "ffa335ee"
-		end
-		if string.find(aItemLink, tItemCol, 1, true) then
-			if _G["ITEM_QUALITY"..x.."_DESC"] then
-				return _G["ITEM_QUALITY"..x.."_DESC"]
-			end
-		end
+	if type(aItemLink) ~= "string" or aItemLink == "" then return nil end
+	local tQuality = tonumber(string.match(aItemLink, "|cnIQ(%d+):"))
+	if not tQuality and C_Item and C_Item.GetItemQualityByID and string.find(aItemLink, "item:", 1, true) then
+		tQuality = C_Item.GetItemQualityByID(aItemLink)
 	end
+	if not tQuality then return nil end
+	return _G["ITEM_QUALITY"..tQuality.."_DESC"]
 end
 
 -- Item level for a validated item link, or nil when there is nothing worth saying.
