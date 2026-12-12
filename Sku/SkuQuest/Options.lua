@@ -2560,6 +2560,7 @@ local function ForeverGroupQuestSuffix(aQuestID)
 end
 
 function SkuQuest:MenuBuilder(aParentEntry)
+	aParentEntry.noChildPreview = true   -- see SkuOptions:SkipsChildPreview
 	local tSpecs = {}
 
 	--Alle

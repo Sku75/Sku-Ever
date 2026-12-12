@@ -5395,6 +5395,22 @@ function SkuOptions:VocalizeMultipartString(aStr, aReset, aWait, aDuration, aDoN
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
+-- [Shift F10 speed, 12.12.2026] The menus below a root that carries noChildPreview (navigation, quest book): their submenus are route
+-- searches and lists with more than a thousand targets. Building one before the entry is spoken, only to know whether "plus" follows,
+-- delayed every arrow key. There an entry is spoken at once and never with "plus"; its submenu is built when the user goes into it.
+-- Returns: entry is below such a root (no "plus"), build while speaking can be left out (only dynamic entries: those are rebuilt on
+-- the way in anyway, see OnPostSelect; the others still need it).
+function SkuOptions:SkipsChildPreview(aNode)
+	if type(aNode) ~= "table" then return false, false end
+	local tAncestor, tDepth = aNode.parent, 0
+	while type(tAncestor) == "table" and tDepth < 20 do
+		if tAncestor.noChildPreview == true then return true, aNode.dynamic == true end
+		tAncestor = tAncestor.parent
+		tDepth = tDepth + 1
+	end
+	return false, false
+end
+
 ---@param aReset bool reset queue
 ---@param aReturnAsString bool|nil nur den Text liefern, nichts sprechen
 ---@param aUserAction boolean|nil [v43.2] von einer gerade gedrueckten Taste
@@ -5496,7 +5512,8 @@ function SkuOptions:VocalizeCurrentMenuName(aReset, aReturnAsString, aUserAction
 	-- its first InjectMenuItems leaves a truncated list that is never rebuilt for
 	-- the rest of the session. So log it, with the node name, and mark the node.
 	local tPos = SkuOptions.currentMenuPosition
-	if tPos.BuildChildren and not (tPos.children and #tPos.children > 0) then
+	local tNoPlus, tNoPreview = SkuOptions:SkipsChildPreview(tPos)
+	if not tNoPreview and tPos.BuildChildren and not (tPos.children and #tPos.children > 0) then
 		local tOk, tErr = pcall(function() tPos:BuildChildren(tPos) end)
 		if not tOk then
 			tPos.buildChildrenFailed = tostring(tErr)
@@ -5554,7 +5571,7 @@ function SkuOptions:VocalizeCurrentMenuName(aReset, aReturnAsString, aUserAction
 		tFinalString = tFinalString..tPrefix..";"
 	end
 	tFinalString = tFinalString..tCleanValue
-	if SkuSettings:Sub("SkuOptions").vocalizeSubmenus == true then
+	if SkuSettings:Sub("SkuOptions").vocalizeSubmenus == true and not tNoPlus then
 		if #SkuOptions.currentMenuPosition.children > 0 then
 			tFinalString = tFinalString..";"..L["plus"]
 		end

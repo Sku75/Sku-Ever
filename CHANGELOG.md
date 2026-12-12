@@ -2,6 +2,27 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.74 (12.12.2026)
+
+### Kurzfassung
+- Schneller: In der Navigation (Shift F9, Shift F10 und das Navigationsmenü) und im Questbuch spricht Sku den Eintrag sofort, wenn man mit den Pfeiltasten durch die Liste geht.
+- Geändert: In diesen Menüs sagt Sku kein "plus" mehr an. Alle anderen Menüs bleiben, wie sie sind.
+- Schneller: "Nächstes Questziel ins Ziel nehmen" (Alt H) belastet das Spiel im Hintergrund viel weniger. Die Taste arbeitet wie bisher.
+- Im Spiel getestet. Enthält alles aus 0.73.
+
+### Navigation und Questbuch sprechen sofort
+Was: Bisher baute Sku das Untermenü eines Eintrags komplett auf, bevor es den Namen sprach. Das Ergebnis diente nur der Frage, ob hinter dem Namen "plus" angesagt wird. Bei einem Einstiegspunkt unter Shift F10 waren das jedes Mal eine Routensuche und mehr als tausend Ziele. Jetzt wird der Name sofort gesprochen, und das Untermenü entsteht erst bei Pfeil rechts. Pfeil rechts selbst dauert so lange wie bisher.
+Wie: SkuZOptions/Core.lua (SkuOptions:SkipsChildPreview, VocalizeCurrentMenuName). Ein Menü meldet sich mit dem Merkmal noChildPreview an seinem obersten Eintrag an: SkuNav/Options.lua (UpdateQuickRootEntry, MenuBuilder), SkuQuest/Options.lua (MenuBuilder). Ausgelassen wird der Aufbau nur bei dynamischen Einträgen, denn die werden beim Hineingehen ohnehin neu gebaut.
+
+### Alt H mit weniger Abfragen
+Was: Damit Alt H auch im Kampf funktioniert, hält Sku im Hintergrund eine Liste der nächsten Questkreaturen bereit. Bisher wurden dafür bei jedem Questereignis und alle 40 Meter sämtliche Questkreaturen des Questlogs neu ermittelt und vermessen, bei vollem Questlog über tausend, auch im Stehen und auf dem Flug. Jetzt merkt sich Sku die Kreaturen, bis eine Quest dazukommt, wegfällt oder fertig wird, und prüft beim Laufen nur noch die der eigenen Zone. Im Stehen und auf dem Flug wird nichts mehr neu gebaut. Beim Tastendruck wird die Reihenfolge weiterhin frisch berechnet.
+Wie: SkuQuest/QuestTarget.lua (Zwischenspeicher tCache, Questlog-Stand tQuestLogKey, Taktgeber in tEnsureDriver).
+
+### Downloads
+- Sku-Ever-0.74.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.73.
+- Nach dem Update genügt Neuladen mit /reload.
+
 ## Sku-Ever 0.73 (12.12.2026)
 
 ### Kurzfassung

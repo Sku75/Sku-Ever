@@ -55,6 +55,7 @@ local REBUILD_MOVE_DISTANCE = 40
 local tButton                 -- sicherer Button (lazy)
 local tDriver                 -- OnUpdate-Treiber (lazy)
 local tQuestLogDirty = true   -- Questlog hat sich geaendert -> neu bauen
+local tZoneDirty = false      -- Zone gewechselt -> neu bauen
 local tLastBuildX, tLastBuildY
 local tBuiltOnce = false
 local tAccum = 0
@@ -121,8 +122,13 @@ local function tGetZoneDistance(aCtx, aNpcId)
 	local tHere = tSpawns and tSpawns[aCtx.areaId]
 	if not tHere then return nil end
 
-	local tOkPos, tPx, tPy = pcall(SkuNav.PlayerDbMapPosition, SkuNav, aCtx.uiMapId)
-	if not tOkPos or not tPx then return nil end
+	if aCtx.mapX == nil then
+		-- je Aufbau nur einmal fragen, nicht je Kreatur
+		local tOkPos, tPx, tPy = pcall(SkuNav.PlayerDbMapPosition, SkuNav, aCtx.uiMapId)
+		aCtx.mapX, aCtx.mapY = tOkPos and tPx or false, tPy
+	end
+	local tPx, tPy = aCtx.mapX, aCtx.mapY
+	if not tPx then return nil end
 
 	local tBestX, tBestY, tBestSq
 	for x = 1, #tHere do
@@ -144,36 +150,32 @@ local function tGetZoneDistance(aCtx, aNpcId)
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
--- Kuerzeste aufgezeichnete Spawn-Entfernung einer Kreatur, ueber alle Zonen
--- DESSELBEN Kontinents. Ein anderer Kontinent ist keine ungenaue Entfernung,
--- sondern gar keine. Rueckgabe nil = unaufloesbar (nicht 0, nicht unendlich).
-local function tGetNpcDistance(aCtx, aNpcId)
-	if not aCtx or not aNpcId or not aCtx.continentId then return nil end
+-- Aufgezeichnete Weltpositionen einer Kreatur (die erste je Zone), ueber alle
+-- Zonen DESSELBEN Kontinents, an aList angehaengt (x, y im Wechsel). Ein anderer
+-- Kontinent ist keine ungenaue Entfernung, sondern gar keine.
+local function tAddNpcPositions(aContinentId, aNpcId, aList)
+	if not aContinentId or not aNpcId then return end
 	local tData = SkuDB.NpcData.Data and SkuDB.NpcData.Data[aNpcId]
 	local tSpawns = tData and tData[SkuDB.NpcData.Keys["spawns"]]
-	if not tSpawns then return nil end
+	if not tSpawns then return end
 
-	local tBest
 	for tAreaId, tAreaSpawns in pairs(tSpawns) do
 		local tSpawnX = tAreaSpawns and tAreaSpawns[1] and tAreaSpawns[1][1]
 		local tSpawnY = tAreaSpawns and tAreaSpawns[1] and tAreaSpawns[1][2]
 		if tSpawnX and tSpawnY and tSpawnX ~= -1 and tSpawnY ~= -1 then
 			local tOkArea, _, _, tAreaContinentId = pcall(SkuNav.Geo.GetAreaData, SkuNav.Geo, tAreaId)
-			if tOkArea and tAreaContinentId == aCtx.continentId then
+			if tOkArea and tAreaContinentId == aContinentId then
 				local tOkUiMap, tUiMapId = pcall(SkuNav.Geo.GetUiMapIdFromAreaId, SkuNav.Geo, tAreaId)
 				if tOkUiMap and tUiMapId then
 					local tOkPos, tX, tY = pcall(SkuNav.WorldFromMap, SkuNav, tUiMapId, tonumber(tSpawnX) / 100, tonumber(tSpawnY) / 100)
 					if tOkPos and tX and tY then
-						local tOkDist, tDist = pcall(SkuNav.Geo.Distance, SkuNav.Geo, aCtx.playerX, aCtx.playerY, tX, tY)
-						if tOkDist and tDist and (not tBest or tDist < tBest) then
-							tBest = tDist
-						end
+						aList[#aList + 1] = tX
+						aList[#aList + 1] = tY
 					end
 				end
 			end
 		end
 	end
-	return tBest
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
@@ -265,16 +267,87 @@ local function tCollectCandidates()
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
+-- ZWISCHENSPEICHER [12.12.2026]. Frueher lief bei jedem Aufbau alles von vorn:
+-- 1263 Kandidaten eines vollen Questlogs aufloesen und jeden einzeln vermessen,
+-- obwohl nur rund 40 davon ueberhaupt in der eigenen Zone vorkommen (Protokoll:
+-- 618 Aufbauten in 71 Minuten, auf dem Flug alle zwei Sekunden). Wer Kandidat
+-- ist, haengt nur am Questlog, wer davon hier vorkommt, nur an der Zone. Beides
+-- wird gemerkt; beim Laufen bleibt die Entfernung der wenigen Kandidaten der Zone.
+local tCache = {}             -- key, candidates, total, zoneId, zone, continentId, continent
+local tBuiltKey               -- Questlog-Stand des letzten Aufbaus, nil = nicht merkbar
+
+-- Stand des Questlogs, soweit er die Kandidaten bestimmt: welche Quests, welche
+-- davon fertig. nil, solange die Datenbank noch laedt -- eine halbe Liste darf
+-- nicht gemerkt werden.
+local function tQuestLogKey()
+	if Sku.IsDataReady and not (Sku:IsDataReady("skudb.quests") and Sku:IsDataReady("skudb.creatures")
+		and Sku:IsDataReady("skudb.items")) then
+		return nil
+	end
+	local tParts = {}
+	for tLogIndex = 1, GetNumQuestLogEntries() or 0 do
+		local _, _, _, tIsHeader, _, tIsComplete, _, tQuestID = GetQuestLogTitle(tLogIndex)
+		if not tIsHeader and tQuestID and tQuestID > 0 and tIsComplete ~= 1 then
+			tParts[#tParts + 1] = tQuestID
+		end
+	end
+	return table.concat(tParts, ",")
+end
+
+local function tGetCandidates(aKey)
+	if not aKey or tCache.key ~= aKey then
+		local tCandidates, tTotal = tCollectCandidates(), 0
+		for _ in pairs(tCandidates) do tTotal = tTotal + 1 end
+		tCache = {key = aKey, candidates = tCandidates, total = tTotal}
+	end
+	return tCache.candidates, tCache.total
+end
+
+-- Die Kandidaten mit Spawnpunkt in der Zone, je Name nur die npcIds von hier.
+local function tGetZoneCandidates(aCtx)
+	if tCache.zoneId ~= aCtx.areaId then
+		local tZone, tKey = {}, SkuDB.NpcData.Keys["spawns"]
+		for tName, tInfo in pairs(tCache.candidates) do
+			local tHere
+			for _, tNpcId in ipairs(tInfo.npcIds) do
+				local tData = SkuDB.NpcData.Data and SkuDB.NpcData.Data[tNpcId]
+				if tData and tData[tKey] and tData[tKey][aCtx.areaId] then
+					tHere = tHere or {}
+					tHere[#tHere + 1] = tNpcId
+				end
+			end
+			if tHere then tZone[#tZone + 1] = {name = tName, npcIds = tHere} end
+		end
+		tCache.zoneId, tCache.zone = aCtx.areaId, tZone
+	end
+	return tCache.zone
+end
+
+-- Alle Kandidaten mit ihren Weltpositionen auf dem Kontinent (Rueckfallebene).
+local function tGetContinentCandidates(aCtx)
+	local tId = aCtx and aCtx.continentId or false
+	if tCache.continentId ~= tId then
+		local tList = {}
+		for tName, tInfo in pairs(tCache.candidates) do
+			local tPositions = {}
+			for _, tNpcId in ipairs(tInfo.npcIds) do tAddNpcPositions(tId, tNpcId, tPositions) end
+			tList[#tList + 1] = {name = tName, positions = tPositions}
+		end
+		tCache.continentId, tCache.continent = tId, tList
+	end
+	return tCache.continent
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
 -- Makrotext bauen und aufs Attribut legen. NUR ausserhalb des Kampfes aufrufen.
 -- Rueckgabe: Anzahl Kandidaten, Anzahl aufgenommener Zeilen.
-local function tBuildMacro()
+-- aKey: Questlog-Stand, falls der Aufrufer ihn schon bestimmt hat.
+local function tBuildMacro(aKey)
 	if not tButton or InCombatLockdown() then return nil end
 
-	local tCandidates = tCollectCandidates()
+	local tKey = aKey or tQuestLogKey()
+	local _, tTotal = tGetCandidates(tKey)
 	local tCtx = tGetPlayerContext()
-
-	local tTotal = 0
-	for _ in pairs(tCandidates) do tTotal = tTotal + 1 end
 
 	-- ZWEISTUFIGE AUSWAHL. Ein /target kann nur greifen, was in Zielreichweite
 	-- steht -- also zwangslaeufig in der Zone, in der man selbst steht. Wer dort
@@ -284,13 +357,13 @@ local function tBuildMacro()
 	-- Laengenbudget passten -- quer ueber ganz Outland eingesammelt.)
 	local tSorted, tTier = {}, "zone"
 	if tCtx then
-		for tName, tInfo in pairs(tCandidates) do
+		for _, tInfo in ipairs(tGetZoneCandidates(tCtx)) do
 			local tBest
 			for _, tNpcId in ipairs(tInfo.npcIds) do
 				local tDist = tGetZoneDistance(tCtx, tNpcId)
 				if tDist and (not tBest or tDist < tBest) then tBest = tDist end
 			end
-			if tBest then tSorted[#tSorted + 1] = {name = tName, distance = tBest} end
+			if tBest then tSorted[#tSorted + 1] = {name = tInfo.name, distance = tBest} end
 		end
 	end
 
@@ -299,15 +372,14 @@ local function tBuildMacro()
 	-- den ganzen Kontinent sortieren, statt gar nichts anzubieten.
 	if #tSorted == 0 then
 		tTier = "continent"
-		for tName, tInfo in pairs(tCandidates) do
+		for _, tInfo in ipairs(tGetContinentCandidates(tCtx)) do
 			local tBest
-			if tCtx then
-				for _, tNpcId in ipairs(tInfo.npcIds) do
-					local tDist = tGetNpcDistance(tCtx, tNpcId)
-					if tDist and (not tBest or tDist < tBest) then tBest = tDist end
-				end
+			local tPos = tInfo.positions
+			for i = 1, #tPos, 2 do
+				local tOkDist, tDist = pcall(SkuNav.Geo.Distance, SkuNav.Geo, tCtx.playerX, tCtx.playerY, tPos[i], tPos[i + 1])
+				if tOkDist and tDist and (not tBest or tDist < tBest) then tBest = tDist end
 			end
-			tSorted[#tSorted + 1] = {name = tName, distance = tBest or UNKNOWN_DISTANCE}
+			tSorted[#tSorted + 1] = {name = tInfo.name, distance = tBest or UNKNOWN_DISTANCE}
 		end
 	end
 
@@ -320,6 +392,7 @@ local function tBuildMacro()
 		tLastBuildX, tLastBuildY = UnitPosition("player")
 		tQuestLogDirty = false
 		tBuiltOnce = true
+		tBuiltKey = tKey
 		dprint("questTarget: no candidates", "collected", tTotal)
 		return 0, 0
 	end
@@ -353,13 +426,17 @@ local function tBuildMacro()
 	end
 
 	local tMacroText = table.concat(tLines, "\n")
-	tButton:SetAttribute("macrotext1", tMacroText)
+	local tChanged = tButton:GetAttribute("macrotext1") ~= tMacroText
+	if tChanged then tButton:SetAttribute("macrotext1", tMacroText) end
 	tButton.tHadCandidates = true
 	tButton.tNameSet = tNameSet
 
 	tLastBuildX, tLastBuildY = UnitPosition("player")
 	tQuestLogDirty = false
 	tBuiltOnce = true
+	tBuiltKey = tKey
+
+	if not tChanged then return tTotal, #tLines end
 
 	-- Die Namen MIT Entfernung ins Log: ohne sie ist "8 von 160" nicht
 	-- nachvollziehbar, und genau daran haengt, ob das erwartete Vieh dabei war.
@@ -450,11 +527,22 @@ local function tEnsureDriver()
 		if tAccum < 1.0 then return end
 		tAccum = 0
 		if InCombatLockdown() or not tButton then return end
+		-- Auf dem Flug ist nichts anzielbar. Gebaut wird nach der Landung: dann
+		-- ist das Bewegungskriterium erfuellt oder das Questlog noch markiert.
+		if UnitOnTaxi("player") then return end
 
 		-- Ohne Spielerposition (Instanz, Schlachtfeld) gibt es kein
 		-- Bewegungskriterium -- dann NICHT ersatzweise jede Sekunde neu bauen,
 		-- sondern nur auf Questlog-Aenderungen reagieren.
-		local tRebuild = tQuestLogDirty or (tBuiltOnce == false)
+		local tRebuild = tZoneDirty or (tBuiltOnce == false)
+		local tKey
+		if tQuestLogDirty and not tRebuild then
+			-- QUEST_LOG_UPDATE kommt oft ohne echte Aenderung: nur bauen, wenn eine
+			-- Quest dazukam, wegfiel oder fertig wurde.
+			tKey = tQuestLogKey()
+			if tKey == nil or tKey ~= tBuiltKey then tRebuild = true end
+			tQuestLogDirty = false
+		end
 		if not tRebuild and tLastBuildX and SkuNav and SkuNav.Geo then
 			local tX, tY = UnitPosition("player")
 			if tX and tY then
@@ -464,11 +552,13 @@ local function tEnsureDriver()
 		end
 
 		if tRebuild then
-			pcall(tBuildMacro)
+			tZoneDirty = false
+			pcall(tBuildMacro, tKey)
 		end
 	end)
 
 	tDriver:SetScript("OnEvent", function(self, aEvent)
+		if aEvent == "ZONE_CHANGED_NEW_AREA" then tZoneDirty = true end
 		-- Nur markieren, nicht sofort bauen: QUEST_LOG_UPDATE feuert in Serie.
 		tQuestLogDirty = true
 	end)

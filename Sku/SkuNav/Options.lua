@@ -1278,6 +1278,7 @@ function SkuNav:UpdateQuickRootEntry()
 			local tEntry = SkuOptions:InjectMenuItems(SkuOptions.Menu, {tLabel}, SkuGenericMenuItem)
 			tEntry.id = (tMode == "routes") and "navRouteDestinationsQuick" or "navWaypointsQuick"
 			tEntry.isNavQuickRoot = true
+			tEntry.noChildPreview = true   -- see SkuOptions:SkipsChildPreview
 			tEntry.navQuickMode = tMode
 			tEntry.dynamic = true
 			tEntry.sorting = true
@@ -1342,6 +1343,7 @@ end
 ---------------------------------------------------------------------------------------------------------------------------------------
 function SkuNav:MenuBuilder(aParentEntry)
 	--dprint("SkuNav:MenuBuilder", aParentEntry)
+	aParentEntry.noChildPreview = true   -- see SkuOptions:SkipsChildPreview
 	-- Nav menu is FLATTENED: the former "Wegpunkt" and "Route folgen" wrapper
 	-- levels are gone -- their entries are injected DIRECTLY under Nav (the two
 	-- builder closures below are invoked at the bottom of this function). Also
