@@ -319,6 +319,18 @@ if Sku.isForever then
 		desc = "",
 		type = "toggle",
 	}
+	SkuNav.options.args.engineSafeRoutesOld = {
+		order = 22,
+		name = (Sku.Loc == "deDE") and "Sichere Routen auch in alten Gebieten" or "Safe routes in old areas too",
+		desc = "",
+		type = "toggle",
+	}
+	SkuNav.options.args.engineFewestZoneChanges = {
+		order = 23,
+		name = (Sku.Loc == "deDE") and "Möglichst wenige Gebietswechsel" or "As few zone changes as possible",
+		desc = "",
+		type = "toggle",
+	}
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
@@ -356,6 +368,8 @@ SkuNav.defaults = {
 	outputDistance = 0,
 	routesMaxDistance = Sku.isForever and 3000 or 5000,
 	engineSafeRoutes = true,
+	engineSafeRoutesOld = false,
+	engineFewestZoneChanges = false,
 }
 
 -- Settings schema for SkuNav (Sku 42 rework, W2 M-C1 / W1 Phase C). Single
@@ -392,6 +406,8 @@ SkuSettings:Register("SkuNav", {
 	["outputDistance"]                     = { scope = "profile", default = 0,          type = "number"  },
 	["routesMaxDistance"]                  = { scope = "profile", default = Sku.isForever and 3000 or 5000, type = "number"  },
 	["engineSafeRoutes"]                   = { scope = "profile", default = true,       type = "boolean" },
+	["engineSafeRoutesOld"]                = { scope = "profile", default = false,      type = "boolean" },
+	["engineFewestZoneChanges"]            = { scope = "profile", default = false,      type = "boolean" },
 })
 
 local sfind = string.find
@@ -1002,6 +1018,12 @@ function SkuNav.RouteFollowOnAction(self, aValue, aName)
 		-- (the menu calls OnAction on the select target with the picked entry as aValue)
 		local tEngineTarget = (type(aValue) == "table" and aValue.engineTarget) or (self and self.engineTarget)
 		if tEngineTarget then
+			-- [Engine 19.1] computed in the background: this function is called again with the finished route
+			local tEng = SkuNav.Engine
+			if tEng and tEng.FollowLater then
+				local tEntryName = self and self.name
+				if tEng:FollowLater(tEngineTarget, function(t) SkuNav.RouteFollowOnAction({name = tEntryName}, {engineTarget = t}, aName) end) then return end
+			end
 			if not (SkuNav.Engine and SkuNav.Engine:PrepareFollow(tEngineTarget)) then
 				return
 			end

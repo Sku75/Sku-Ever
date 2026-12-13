@@ -1223,6 +1223,7 @@ local function tExploreStart(aAchId, aIndex, aName, aRect, aFloorZ)
 		return
 	end
 	local tFirst, tChosen, tStop
+	tEngine.noSafety = true   -- [Engine 19.1] only "is there a route" here: without the (slow) safe search
 	for _, tC in ipairs(tExploreCandidates(aRect)) do
 		local tX, tY = tExploreWorld(aRect[1], tC.x, tC.y)
 		if tX then
@@ -1245,6 +1246,7 @@ local function tExploreStart(aAchId, aIndex, aName, aRect, aFloorZ)
 			end
 		end
 	end
+	tEngine.noSafety = nil
 	local tTarget = tChosen or tFirst
 	if not tTarget then
 		tSay(tDe() and "Keine Position fuer diese Teilzone" or "No position for this sub zone")

@@ -2,6 +2,26 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.79 (13.12.2026)
+
+### Kurzfassung
+- Neue Engine 19.1 mit aktuellen Wegedaten von WowNav (Schlingendorntal, Eschental, Brachland, Arathihochland, Desolace, Dun Morogh, Östliche Pestländer, Riverglades, Tirisfal, Westfall, Winterquell).
+- Lange Routen werden im Hintergrund berechnet. Das Spiel läuft dabei weiter; dauert es länger, sagt Sku „Route wird berechnet“.
+- Sichere Routen machen jetzt auch einen größeren Bogen um deutlich höherstufige Gegner und umgehen Wachen der Gegenfraktion.
+- Zwei neue Einstellungen in den Navigationsoptionen, beide von Haus aus aus: „Sichere Routen auch in alten Gebieten“ und „Möglichst wenige Gebietswechsel“.
+- Ohne Spiel geprüft, im Spiel erst wenig getestet.
+
+### Sichere Routen
+Mit „Sichere Routen auch in alten Gebieten“ werden Engine-Routen in der alten Welt länger (im Schnitt etwa 10 bis 30 Prozent) und das Berechnen dauert länger. Skus eigene Routen bleiben unverändert.
+
+### Außerdem
+Die Liste der NPCs, die nur die Engine kennt, passt zu den neuen Wegedaten.
+
+### Downloads
+- Sku-Ever-0.79.zip, Sku-Ever-Spielordner.zip, SkuPacks.zip und die SkuEngine-ZIPs sind neu (Engine-Nummer 19.1).
+- Der Installer ist unverändert.
+- Nach dem Update das Spiel einmal ganz beenden und neu starten, weil neue Dateien dazugekommen sind. Neuladen reicht nicht.
+
 ## Sku-Ever 0.78 (12.12.2026)
 
 ### Kurzfassung

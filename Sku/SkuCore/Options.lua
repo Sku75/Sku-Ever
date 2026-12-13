@@ -3400,6 +3400,8 @@ function SkuCore:MenuBuilder(aParentEntry)
 						outputDistance                     = a.outputDistance,
 						routesMaxDistance                  = a.routesMaxDistance,
 						engineSafeRoutes                   = a.engineSafeRoutes, -- Forever only (nil elsewhere): safe routes switch
+						engineSafeRoutesOld                = a.engineSafeRoutesOld, -- Forever only
+						engineFewestZoneChanges            = a.engineFewestZoneChanges, -- Forever only
 					}, self, SkuSettings:Sub("SkuNav"), "SkuNav")
 
 					-- Beacon subentry. NOTE: this is an explicit whitelist, not the whole

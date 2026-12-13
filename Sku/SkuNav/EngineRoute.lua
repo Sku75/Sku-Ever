@@ -164,6 +164,7 @@ local tGroupSeen = {}
 local function tUnloadOtherGroups(aGroup)
 	local N = tNet()
 	if not (N.zones and N.decoded) then return end
+	if Engine.job then return end   -- [Engine 19.1] a pending search uses its zones
 	local tKeep = {}
 	for _, z in ipairs(aGroup.zones) do tKeep[z] = true end
 	-- [Forever, 20.11.2026] Hysteresis: a group used in the last 90 s stays decoded. Travelling along a border (flight, ship, riding) flips the
@@ -1058,53 +1059,93 @@ end
 -- Only in the new areas (group wv / inside a wvbox), only out of combat (several searches per route = more script time) and only
 -- with the setting SkuNav.engineSafeRoutes on. Everywhere else the engine plans exactly as before.
 local SAFE_PERCENT = 50
+-- [Engine 19, 13.12.2026] like WowVision (TargetCatalog HighLevelRadius): a creature HIGH_LEVEL_GAP levels or more above the player
+-- notices from further away and is passed at HIGH_LEVEL_RADIUS instead of the engine's 20 yd. 5th field of a row = its highest level.
+local HIGH_LEVEL_GAP, HIGH_LEVEL_RADIUS = 5, 45
+local tLevelUp          -- the level of PLAYER_LEVEL_UP: UnitLevel can still give the old one for a moment
+local function tPlayerLevel()
+	local tLevel = UnitLevel and UnitLevel("player")
+	if type(tLevel) ~= "number" or tLevel <= 0 then tLevel = nil end
+	if tLevelUp and (not tLevel or tLevel < tLevelUp) then return tLevelUp end
+	return tLevel
+end
+-- [Engine 19] the letter of the OTHER faction, as QuestieDB writes it in friendlyToFaction
+local tEnemyLetter = {Alliance = "H", Horde = "A"}
+local function tEnemy()
+	local tFaction = UnitFactionGroup and UnitFactionGroup("player")
+	return tFaction and tEnemyLetter[tFaction] or nil
+end
+-- row[6] = who the creature is friendly to (WowVision FactionDanger): the other faction only = dangerous (guards), our own side or
+-- both = not dangerous; rows without it are monsters and count. NPC rows are only in the data when friendly to one faction.
 local function tDangerSource(aZoneId)
 	local tRows = _G.SkuEngineDanger and _G.SkuEngineDanger[aZoneId]
 	if not tRows then return nil end
+	local tLevel, tOther = tPlayerLevel(), tEnemy()
 	local tList = {}
 	for i = 1, #tRows do
 		local r = tRows[i]
-		tList[i] = {x = r[1], y = r[2], z = r[3] or nil, name = r[4]}
+		if not r[6] or r[6] == tOther then
+			local tHigh = tLevel and r[5] and r[5] >= tLevel + HIGH_LEVEL_GAP
+			tList[#tList + 1] = {x = r[1], y = r[2], z = r[3] or nil, name = r[4], radius = tHigh and HIGH_LEVEL_RADIUS or nil}
+		end
 	end
-	return tRows, tList
+	-- the engine keeps a table while this token stays: it changes with the player's level and faction
+	return aZoneId .. "/" .. (tLevel or 0) .. "/" .. (tOther or "?"), tList
+end
+-- after a level-up the tables are dropped and built again in the background
+if Sku.isForever and CreateFrame then
+	local tLevelFrame = CreateFrame("Frame")
+	tLevelFrame:RegisterEvent("PLAYER_LEVEL_UP")
+	tLevelFrame:SetScript("OnEvent", function(_, _, aLevel)
+		tLevelUp = aLevel
+		local N = _G.WowVisionNavigationNavNetwork
+		if not N or not N.zones then return end
+		for _, zone in pairs(N.zones) do zone.danger = nil end
+	end)
 end
 -- aTgtGroup: the group of the target when it lies in a neighbour group (Engine 18.15), else nil (= the player's group)
 local function tSafeWanted(aGroup, aPx, aPy, aTx, aTy, aTgtGroup)
+	if Engine.noSafety then return false end   -- [Engine 19.1] reachability checks only
 	if SkuSettings:Sub("SkuNav").engineSafeRoutes == false then return false end
 	if InCombatLockdown and InCombatLockdown() then return false end
 	-- [Corpse run, Engine 18.17] monsters do not attack a ghost: the way to the corpse is the shortest one
 	if UnitIsGhost and UnitIsGhost("player") then return false end
+	-- [Engine 19] new areas as before; the old world only with its own setting (default off: the search takes about three times as
+	-- long there). Sku's own routes are never touched.
+	if SkuSettings:Sub("SkuNav").engineSafeRoutesOld == true then return true end
 	return tWvAt(aGroup, aPx, aPy) or tWvAt(aTgtGroup or aGroup, aTx, aTy)
 end
 
 -- [Safe routes, Forever 26.11.2026] The first safe route of an area had to prepare the monster data of its zones (BuildDanger), a wait
 -- of seconds. That is done in the background after the zones of the player's group are loaded: about 3 ms per frame, never in combat.
 local tDangerBusy
+-- [Engine 19, 13.12.2026] a table is ready once all its links are counted (the engine builds it in steps)
+local function tDangerReady(aZone)
+	return aZone.danger ~= nil and aZone.danger.nextLink == nil
+end
 local function tPrepareDanger(aGroup)
 	local N = tNet()
-	if tDangerBusy == aGroup.key or not N.PrepareDanger or not C_Timer then return end
+	if tDangerBusy == aGroup.key or not N.BuildDangerInSteps or not C_Timer then return end
 	if SkuSettings:Sub("SkuNav").engineSafeRoutes == false then return end
 	local tZones = {}
 	for _, z in ipairs(aGroup.zones) do
-		if _G.SkuEngineDanger and _G.SkuEngineDanger[z] and N.zones and N.zones[z] and not N.zones[z].danger then tZones[#tZones + 1] = N.zones[z] end
+		if _G.SkuEngineDanger and _G.SkuEngineDanger[z] and N.zones and N.zones[z] and not tDangerReady(N.zones[z]) then tZones[#tZones + 1] = z end
 	end
 	if #tZones == 0 then return end
-	N.DangerSource = tDangerSource
-	local tStart = 0
-	local function tPause()
-		if debugprofilestop() - tStart > 3 then coroutine.yield() end
-	end
-	local co = coroutine.create(function()
-		for _, zone in ipairs(tZones) do N.PrepareDanger(zone, tPause) end
-	end)
 	tDangerBusy = aGroup.key
+	local i = 1
 	local function tStep()
 		if InCombatLockdown and InCombatLockdown() then C_Timer.After(1, tStep) return end
-		tStart = debugprofilestop()
-		local ok, err = coroutine.resume(co)
-		if ok and coroutine.status(co) ~= "dead" then C_Timer.After(0, tStep) return end
+		-- the engine builds only while safe routes are on; the setting of the running route is put back right after
+		local tOld = N.safety
+		N.DangerSource = tDangerSource
+		N.SetSafety(SAFE_PERCENT)
+		local ok, done = pcall(N.BuildDangerInSteps, tZones[i], 3, debugprofilestop)
+		N.SetSafety(tOld)
+		if ok and done == false then C_Timer.After(0, tStep) return end
+		if ok and i < #tZones then i = i + 1 C_Timer.After(0, tStep) return end
 		tDangerBusy = nil
-		tLog("safe route", ok and "monster data prepared" or "prepare error", ok and aGroup.key or tostring(err), #tZones)
+		tLog("safe route", ok and "monster data prepared" or "prepare error", ok and aGroup.key or tostring(done), #tZones)
 	end
 	C_Timer.After(0, tStep)
 end
@@ -1270,6 +1311,8 @@ end
 function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 	self.lastSafeDetour = nil
 	if not self:Available() then return nil, "unavailable" end
+	-- [Engine 19.1] a route asked for directly while one is pending: the pending one is dropped (shared search settings)
+	if self.job and coroutine.running() ~= self.job.thread then self:CancelBackground() end
 	local N = tNet()
 	local px, py = UnitPosition("player")
 	if type(px) ~= "number" or type(py) ~= "number" then return nil, "no_position" end
@@ -1295,19 +1338,23 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 		-- the monster data of a neighbour is prepared in the background (seconds if built inside the route): until it is ready, this
 		-- route is the shortest one
 		for _, z in ipairs(tTgtGroup.zones) do
-			if _G.SkuEngineDanger and _G.SkuEngineDanger[z] and N.zones and N.zones[z] and not N.zones[z].danger then
+			if _G.SkuEngineDanger and _G.SkuEngineDanger[z] and N.zones and N.zones[z] and not tDangerReady(N.zones[z]) then
 				tSafe = false
 				tPrepareDanger(tTgtGroup)
 				break
 			end
 		end
 	end
+	-- [Engine 19] setting "fewest zone changes" (default off)
+	if N.SetFewestZoneChanges then N.SetFewestZoneChanges(SkuSettings:Sub("SkuNav").engineFewestZoneChanges == true) end
 	local tCatGroup = tTgtGroup or tGroup
 	local tPoints
 	local function tSetSafe(aOn, aStartZ)
 		if not N.SetSafety then return end
 		N.DangerSource = tDangerSource
 		N.SetSafety(aOn and SAFE_PERCENT or 0)
+		-- [Engine 19.1] old areas: the light (faster) safety search
+		N.safetyLight = aOn and not (tWvAt(tGroup, px, py) or tWvAt(tTgtGroup or tGroup, aTx, aTy)) or false
 		tPoints = aOn and {{x = px, y = py, z = aStartZ}, {x = aTx, y = aTy}} or nil
 	end
 	local function tSearch(aStart, aGoal)
@@ -1326,6 +1373,21 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 	if not tWater and not pz and not tLayers then return nil, "height_unknown" end
 	-- the best route from a bound start to the target (every floor of the map at the target is tried, the shortest wins)
 	local tCat = tCatalogTargetFor(tCatGroup, aTx, aTy, aName) or (tTgtGroup and tCatalogTargetFor(tGroup, aTx, aTy, aName)) or nil
+	-- [Engine 19.1] several candidate goals (floors) in an old area: find the shortest without safety, then ONE safe search to it
+	local function tShortestOf(start, goals, best)
+		local tLight = N.safetyLight and #goals > 1
+		if tLight then N.SetSafety(0) end
+		local tWinner
+		for _, goal in ipairs(goals) do
+			local r = tSearch(start, goal)
+			if r and (not best or r.length < best.length) then best, tWinner = r, goal end
+		end
+		if tLight then
+			N.SetSafety(SAFE_PERCENT)
+			if tWinner then best = tSearch(start, tWinner) or best end
+		end
+		return best
+	end
 	local function tBestFrom(start)
 		local best
 		-- a target of the catalog (landing, boarding point on the ship, fishing spot, ...) has a node of its own at its coordinates
@@ -1343,11 +1405,11 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 						if math.abs(n.z - tTz) <= 6 and (not tPick or math.abs(n.z - tTz) < math.abs(tPick.z - tTz)) then tPick = n end
 					end
 				end
+				local tGoals = {}
 				for _, n in ipairs(tPick and {tPick} or tMulti) do
-					local goal = N.NodeTargetBinding(n.zone, n.i, t[1], t[2], "target_node")
-					local r = tSearch(start, goal)
-					if r and (not best or r.length < best.length) then best = r end
+					tGoals[#tGoals + 1] = N.NodeTargetBinding(n.zone, n.i, t[1], t[2], "target_node")
 				end
+				best = tShortestOf(start, tGoals, best)
 			else
 				for _, z in ipairs(tZones) do
 					local zone = N.zones and N.zones[z]
@@ -1373,14 +1435,12 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 			end
 			if tOne and tOneD <= 6 then tBands = {tOne} end
 		end
+		local tGoals = {}
 		for _, band in ipairs(tBands) do
-			local tz = (band.zMin + band.zMax) / 2
-			local goal = N.Bind(aTx, aTy, tz)
-			if goal then
-				local r = tSearch(start, goal)
-				if r and (not best or r.length < best.length) then best = r end
-			end
+			local goal = N.Bind(aTx, aTy, (band.zMin + band.zMax) / 2)
+			if goal then tGoals[#tGoals + 1] = goal end
 		end
+		best = tShortestOf(start, tGoals, best)
 		return best
 	end
 	local best
@@ -2044,7 +2104,11 @@ function Engine:PrepareFollow(aTarget)
 		tZs = aTarget.zs
 	else
 		local _
-		pts, why, _, tZs = self:Route(aTarget.x, aTarget.y, aTarget.floorZ, aTarget.name, aTarget.targetZ)
+		if aTarget.computed then   -- [Engine 19.1] computed in the background (FollowLater)
+			pts, why, tZs, self.lastSafeDetour = aTarget.computed.pts, aTarget.computed.why, aTarget.computed.zs, aTarget.computed.detour
+		else
+			pts, why, _, tZs = self:Route(aTarget.x, aTarget.y, aTarget.floorZ, aTarget.name, aTarget.targetZ)
+		end
 	end
 	if not pts then
 		SkuOptions.Voice:OutputStringBTtts(L["Error"], false, true, 0.3, true)
@@ -2079,6 +2143,83 @@ function Engine:PrepareFollow(aTarget)
 	SkuSettings:Sub("SkuNav").metapathFollowingUnitDbWaypointData = pts
 	SkuNav.engineWorldPoints = true
 	return true
+end
+
+-- [Engine 19.1, background] A route picked by the player is computed in time slices (N.Job: the engine's searches yield), so the game
+-- does not hang. A route that is ready within the first slice starts at once, as before; a longer one says so and starts when done.
+-- Only one at a time, the newest wins: another route, another selected waypoint or the end of following drops the pending one.
+local JOB_FIRST_MS, JOB_SLICE_MS, JOB_SAY_AFTER = 40, 20, 0.7   -- ms, ms, seconds
+local tJobFrame
+
+function Engine:CancelBackground()
+	if not self.job then return end
+	self.job = nil
+	if tJobFrame then tJobFrame:SetScript("OnUpdate", nil) end
+	local N = tNet()
+	if N.SetSafety then N.SetSafety(0) end   -- the dropped search may have left the safe routes switched on
+	N.safetyLight = false
+	tLog("background route dropped")
+end
+
+-- fn (returns ONE value) runs in slices, aDone(value) afterwards (nil after an error)
+function Engine:InBackground(fn, aDone)
+	self:CancelBackground()
+	local N = tNet()
+	if not (N.Job and CreateFrame and debugprofilestop) then return aDone(fn()) end
+	local tJob = N.Job(fn)
+	self.job = tJob
+	local function tStep(aBudget)
+		local tFinished, tResult, tError = tJob:Step(aBudget, debugprofilestop)
+		if not tFinished then return false end
+		self.job = nil
+		if tJobFrame then tJobFrame:SetScript("OnUpdate", nil) end
+		if tResult == nil and tError then
+			tLog("background route error", tostring(tError))
+			if N.SetSafety then N.SetSafety(0) end
+			N.safetyLight = false
+		end
+		aDone(tResult)
+		return true
+	end
+	if tStep(JOB_FIRST_MS) then return end
+	local tSince, tSaid = GetTime(), false
+	tJobFrame = tJobFrame or CreateFrame("Frame")
+	tJobFrame:SetScript("OnUpdate", function()
+		if self.job ~= tJob or tStep(JOB_SLICE_MS) then return end
+		if not tSaid and GetTime() - tSince > JOB_SAY_AFTER then
+			tSaid = true
+			SkuOptions.Voice:OutputStringBTtts((Sku.Loc == "deDE") and "Route wird berechnet" or "Calculating route", false, true, 0.3, true)
+		end
+	end)
+end
+
+-- Called by SkuNav.RouteFollowOnAction before PrepareFollow. true: taken over, aStart(target with the computed route) is called
+-- when the route is there (at once for a short one). false: nothing to compute (the way back, an already computed target).
+function Engine:FollowLater(aTarget, aStart)
+	if aTarget.points or aTarget.computed or not self:Available() then return false end
+	self:InBackground(function()
+		local pts, why, _, zs = Engine:Route(aTarget.x, aTarget.y, aTarget.floorZ, aTarget.name, aTarget.targetZ)
+		return {pts = pts, why = why, zs = zs, detour = Engine.lastSafeDetour}
+	end, function(aResult)
+		local tCopy = {}
+		for k, v in pairs(aTarget) do tCopy[k] = v end
+		tCopy.computed = aResult or {why = "no_route"}
+		aStart(tCopy)
+	end)
+	return true
+end
+
+-- a pending route is dropped when the player ends following or selects a waypoint in the meantime
+if Sku.isForever and SkuNav.EndFollowingWpOrRt and SkuNav.SelectWP then
+	local tSkuEnd, tSkuSelect = SkuNav.EndFollowingWpOrRt, SkuNav.SelectWP
+	SkuNav.EndFollowingWpOrRt = function(self, ...)
+		Engine:CancelBackground()
+		return tSkuEnd(self, ...)
+	end
+	SkuNav.SelectWP = function(self, aWpName, ...)
+		if aWpName and aWpName ~= "" then Engine:CancelBackground() end
+		return tSkuSelect(self, aWpName, ...)
+	end
 end
 
 -- Shift-F9 list (waypoints of the current map): targets of the group that have NO Sku waypoint near (aSkuPositions = list of {x, y} of
@@ -2211,7 +2352,12 @@ if Sku.isForever then
 			return
 		end
 		if Engine:PlayerInZone() and Engine:PointInZone(x, y) then
-			local pts, why, len, zs = tAnyFloorRoute(x, y)
+			Engine:InBackground(function()
+				local pts, why, len, zs = tAnyFloorRoute(x, y)
+				return {pts = pts, why = why, len = len, zs = zs}
+			end, function(aResult)
+			local pts, why, len, zs
+			if aResult then pts, why, len, zs = aResult.pts, aResult.why, aResult.len, aResult.zs end
 			if pts then
 				pts[#pts + 1] = {x, y}   -- the last point is the waypoint itself
 				if zs then zs[#pts] = zs[#pts - 1] end
@@ -2220,7 +2366,14 @@ if Sku.isForever then
 				return
 			end
 			tLog("quick waypoint route: no engine route", tostring(why))
+			self:CloseRouteToQuickWP(tName)
+			end)
+			return
 		end
+		self:CloseRouteToQuickWP(tName)
+	end
+
+	function SkuNav:CloseRouteToQuickWP(tName)
 		SkuNav:EndFollowingWpOrRt()
 		if SkuNav:StartCloseRouteToWaypoint(tName) then
 			SkuOptions.Voice:OutputStringBTtts(L["Metaroute folgen gestartet"], false, true, 0.2)
