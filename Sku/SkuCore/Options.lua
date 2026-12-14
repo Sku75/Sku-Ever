@@ -1317,7 +1317,7 @@ local function ItemsMenuBuilder(aParentEntry)
 	end
 	tNewMenuSubEntry.BuildChildren = function(self)
 		local tHasEntries = false
-		for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
+		for bag = BACKPACK_CONTAINER, (Sku.isForever and NUM_TOTAL_EQUIPPED_BAG_SLOTS) or NUM_BAG_SLOTS do -- Forever: inkl. Reagenzientasche
 			for slot = 1, GetContainerNumSlots(bag) do
 				local itemLink = GetContainerItemLink(bag, slot)
 				local icon, itemCount, locked, quality, readable, lootable, itemLink, isFiltered, noValue, itemID = GetContainerItemInfo(bag, slot)
@@ -2123,7 +2123,10 @@ function SkuCore.MailBuildComposeChildren(aLetterEntry)
 		local tContainers = {}
 		-- [Fix Nr24] Zuerst die Taschen (0..4), Schluesselbund ganz ans Ende, damit
 		-- Schluessel-Items nicht auf Position 1 stehen.
-		for b = BACKPACK_CONTAINER, NUM_BAG_SLOTS do tContainers[#tContainers+1] = b end
+		-- Forever: Stoff usw. liegt in der Reagenzientasche (Bag 5) hinter den
+		-- normalen Taschen, deshalb dort bis NUM_TOTAL_EQUIPPED_BAG_SLOTS suchen.
+		local tLastBag = (Sku.isForever and NUM_TOTAL_EQUIPPED_BAG_SLOTS) or NUM_BAG_SLOTS
+		for b = BACKPACK_CONTAINER, tLastBag do tContainers[#tContainers+1] = b end
 		if KEYRING_CONTAINER then tContainers[#tContainers+1] = KEYRING_CONTAINER end
 		for _, bag in ipairs(tContainers) do
 			for slot = 1, GetContainerNumSlots(bag) do

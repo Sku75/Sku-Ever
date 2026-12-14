@@ -1863,7 +1863,7 @@ local tAddFunc = function(itemID, startTime, duration, isEnabled, event)
 end
 
 function SkuAuras:BAG_UPDATE_COOLDOWN(aEventName, a, b, c, d)
-	for bagId = 0, 4 do
+	for bagId = 0, (Sku.isForever and NUM_TOTAL_EQUIPPED_BAG_SLOTS) or 4 do -- Forever: inkl. Reagenzientasche
 		local tNumberOfSlots = GetContainerNumSlots(bagId)
 		for slotId = 1, tNumberOfSlots do
 			local icon, itemCount, locked, quality, readable, lootable, itemLink, isFiltered, noValue, itemID, isBound = GetContainerItemInfo(bagId, slotId)
@@ -1886,7 +1886,7 @@ end
 ---------------------------------------------------------------------------------------------------------------------------------------
 function SkuAuras:UNIT_INVENTORY_CHANGED(aEventName, a, b, c, d)
 	--dprint("UNIT_INVENTORY_CHANGED", aEventName, a, b, c, d)
-	for bagId = 0, 4 do
+	for bagId = 0, (Sku.isForever and NUM_TOTAL_EQUIPPED_BAG_SLOTS) or 4 do -- Forever: inkl. Reagenzientasche
 		local tNumberOfSlots = GetContainerNumSlots(bagId)
 		for slotId = 1, tNumberOfSlots do
 			local icon, itemCount, locked, quality, readable, lootable, itemLink, isFiltered, noValue, itemID, isBound = GetContainerItemInfo(bagId, slotId)
@@ -2197,7 +2197,7 @@ tLazyEvaluateFields = {
 			return nil
 		end
 		local tCount
-		for bagId = 0, 4 do
+		for bagId = 0, (Sku.isForever and NUM_TOTAL_EQUIPPED_BAG_SLOTS) or 4 do -- Forever: inkl. Reagenzientasche
 			local tNumberOfSlots = GetContainerNumSlots(bagId)
 			for slotId = 1, tNumberOfSlots do
 				local icon, itemCount, locked, quality, readable, lootable, itemLink, isFiltered, noValue, itemID, isBound = GetContainerItemInfo(bagId, slotId)

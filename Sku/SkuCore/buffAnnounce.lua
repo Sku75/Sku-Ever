@@ -69,6 +69,15 @@ local function tDurationText(aDuration)
 	return ", " .. math.floor(aDuration + 0.5) .. L[" Sekunden"]
 end
 
+-- Food buff "Well Fed" (German "Satt"): many spell ids, one per food strength, so it is recognised by its name. 19705
+-- is one of them and gives the name in the client language. Always announced, like the campfire. [14.12.2026]
+local tWellFedNames = { ["Well Fed"] = true, ["Satt"] = true }
+local function tIsWellFed(aName)
+	if Sku.IsSecret(aName) or type(aName) ~= "string" then return false end
+	if tWellFedNames[aName] then return true end
+	return C_Spell ~= nil and C_Spell.GetSpellName ~= nil and C_Spell.GetSpellName(19705) == aName
+end
+
 local function tOnUnitAura(aFrame, aEvent, aUnit, aInfo)
 	if type(aInfo) ~= "table" then return end
 	-- In combat even isFullUpdate can be secret; testing it would throw.
@@ -83,7 +92,7 @@ local function tOnUnitAura(aFrame, aEvent, aUnit, aInfo)
 			-- Improved Rested bonus (1229451): the game marks it as harmful, but it is a buff.
 			local tIsBuff = (tAura.isHelpful == true or tAura.spellId == 1229451) and tAura.spellId ~= CAMP_BENEFITS_SPELL_ID
 			local tName = tAura.name
-			if tIsBuff and not tTotemAuras[tAura.spellId] and type(tName) == "string" and tName ~= "" then
+			if tIsBuff and not tTotemAuras[tAura.spellId] and not tIsWellFed(tName) and type(tName) == "string" and tName ~= "" then
 				local tKey = tAura.spellId or tName
 				if not (gLastSpoken[tKey] and (tNow - gLastSpoken[tKey]) < MIN_REPEAT_SECONDS) then
 					gLastSpoken[tKey] = tNow
@@ -124,6 +133,43 @@ tCampFrame:SetScript("OnEvent", function(aFrame, aEvent, aUnit, aInfo)
 				SkuOptions.Voice:OutputStringBTtts(tText, false, true, 0.2)
 			end
 			return
+		end
+	end
+end)
+
+-- Well Fed: new buff, or eating again while it is still running (then the client only reports an update).
+local gWellFedSpokenAt = 0
+local function tSayWellFed(aAura)
+	if type(aAura) ~= "table" or not tIsWellFed(aAura.name) then return end
+	local tNow = GetTime()
+	if tNow - gWellFedSpokenAt < MIN_REPEAT_SECONDS then return end
+	gWellFedSpokenAt = tNow
+	local tText = Sku.deEn("Satt-Buff erhalten", "Well Fed buff gained", "Bonus Bien nourri obtenu")
+	if not Sku.IsSecret(aAura.duration) then
+		tText = tText .. tDurationText(aAura.duration)
+	end
+	dprint("wellFedBuff", tText)
+	SkuOptions.Voice:OutputStringBTtts(tText, false, true, 0.2)
+end
+
+local tWellFedFrame = CreateFrame("Frame")
+if Sku.IsEventValid("UNIT_AURA") then
+	tWellFedFrame:RegisterUnitEvent("UNIT_AURA", "player")
+end
+tWellFedFrame:SetScript("OnEvent", function(aFrame, aEvent, aUnit, aInfo)
+	if type(aInfo) ~= "table" then return end
+	if Sku.IsSecret(aInfo.isFullUpdate) or aInfo.isFullUpdate then return end
+	if type(aInfo.addedAuras) == "table" then
+		for _, tAura in ipairs(aInfo.addedAuras) do
+			tSayWellFed(tAura)
+		end
+	end
+	if type(aInfo.updatedAuraInstanceIDs) == "table" and C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID
+		and not InCombatLockdown() then
+		for _, tId in ipairs(aInfo.updatedAuraInstanceIDs) do
+			if not Sku.IsSecret(tId) then
+				tSayWellFed(C_UnitAuras.GetAuraDataByAuraInstanceID("player", tId))
+			end
 		end
 	end
 end)

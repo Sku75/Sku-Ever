@@ -2,6 +2,27 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.81 (14.12.2026)
+
+### Kurzfassung
+- Behoben: Gegenstände aus der Reagenzientasche (zum Beispiel Stoff) lassen sich jetzt per Post verschicken.
+- Die Reagenzientasche zählt jetzt auch in der Gegenstandsliste für die Tastenbelegung und bei Gegenstands-Auren.
+- Neu: Sku sagt „Satt-Buff erhalten“ mit der Dauer, wenn du nach dem Essen den Buff „Satt“ bekommst.
+- Post und Satt-Ansage sind im Spiel getestet, die Gegenstandsliste und die Auren noch nicht.
+
+### Reagenzientasche
+Was: Sku hat an mehreren Stellen nur die normalen Taschen durchsucht. Unter „Gegenstände anhängen“ fehlte deshalb alles, was in der Reagenzientasche lag. Dasselbe galt für die Gegenstandsliste bei der Tastenbelegung und für Anzahl und Abklingzeit bei Gegenstands-Auren.
+Wie: SkuCore/Options.lua und SkuAuras/Core.lua (auf WoW Forever bis NUM_TOTAL_EQUIPPED_BAG_SLOTS).
+
+### Satt-Buff-Ansage
+Was: Nach dem Essen kommt die Ansage, sobald der Buff da ist. Sie kommt auch, wenn die allgemeinen Buff-Ansagen ausgeschaltet sind, und soll auch beim Nachessen bei laufendem Buff kommen. Erkannt wird der Buff am Namen „Satt“ bzw. „Well Fed“.
+Wie: SkuCore/buffAnnounce.lua.
+
+### Downloads
+- Sku-Ever-0.81.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.80.
+- Wer schon 0.79 oder 0.80 hat, kann nach dem Update mit /reload neu laden. Von einer älteren Version aus das Spiel einmal ganz beenden und neu starten.
+
 ## Sku-Ever 0.80 (14.12.2026)
 
 ### Kurzfassung
