@@ -1656,6 +1656,7 @@ L["nicht festgelegt"]  = "not specified" --
 L["Nicht genug Geld"]  = "Insufficient money" --->take from game
 L["Nicht genug Gold zum Reparieren"]  = "Insufficient gold for repairing" --
 L["Nicht möglich, volle Abfrage läuft"]  = "Not possible, full query running" --
+L["Nicht auf der Leiste"] = "Not on the bar"
 L["nicht sichtbar"]  = "not visible" --
 L["nicht umbenannt"]  = "not renamed" --
 L["Nicht verkaufbar"] = "Can not be sold"

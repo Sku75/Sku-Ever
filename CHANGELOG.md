@@ -2,6 +2,32 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.80 (14.12.2026)
+
+### Kurzfassung
+- Behoben: In der Begleiter Aktionsleiste (Umschalt+F11) kam unter „Begleiter“ bei manchen Befehlen eine Fehlermeldung. Jetzt stehen dort die Befehle, die auf der Leiste liegen, auch die neueren wie „Zum Ziel bewegen“ und „Helfen“.
+- Neu: Befehle, die nicht auf der Begleiterleiste liegen (etwa Angreifen oder Bleiben), stehen im Untermenü „Nicht auf der Leiste“ und lassen sich von dort wieder auf einen Knopf legen.
+- Zauber, Gegenstände und Makros kommen im Menü der Aktionsleisten nur noch auf einen Knopf, wenn das Spiel sie hergibt. Sonst bleibt der Knopf, wie er war, und Sku sagt „gerade nicht möglich“. Bisher wurde der Knopf in diesem Fall still geleert.
+- Behoben: Nach dem Zuweisen oder bloßen Überfahren eines Begleiter-Befehls oder eines Makros fragte „Tastenbelegung“ nicht nach einer Taste, sondern legte den Befehl oder das Makro auf den Knopf.
+- Im Spiel mit einem Jäger getestet.
+
+### Begleiter Aktionsleiste
+Was: Unter jedem Knopf bot das Untermenü „Begleiter“ sechs feste Befehle an, auch solche, die gar nicht auf der Leiste lagen; bei diesen kam eine Fehlermeldung. Jetzt stehen dort die Befehle, die gerade auf der Leiste liegen. Fehlen welche, folgt am Ende das Untermenü „Nicht auf der Leiste“ mit den übrigen Befehlen aus dem Zauberbuch des Begleiters; Eingabe legt den Befehl auf den gewählten Knopf, der bisherige Inhalt fällt von der Leiste.
+Wie: SkuCore/Options.lua (tPetControlActions, tPetBookCommands, tPlacePetBookCommand).
+
+### Zauber, Gegenstände und Makros auf Knöpfe legen
+Was: Sku nimmt erst auf und legt nur hin, wenn das Aufgenommene wirklich am Mauszeiger hängt. Sonst bleibt der Knopf unverändert, und Sku sagt zuerst „gerade nicht möglich“, dann den Knopf. Das kommt etwa, wenn ein Gegenstand nicht mehr da ist oder ein Makro inzwischen gelöscht oder umbenannt wurde. Gilt für die Spielerleisten und die Begleiterleiste.
+Wie: SkuCore/Options.lua (tCursorToAction, tPetCursorToSlot, tSayNotPossible).
+
+### Tastenbelegung
+Was: Wurde unter einem Knopf ein Begleiter-Befehl oder ein Makro zugewiesen oder nur überfahren, blieb er vorgemerkt, und „Tastenbelegung“ legte ihn danach erneut auf den Knopf. Jetzt startet die Belegung.
+Wie: SkuCore/Options.lua (die Vormerkungen werden beim Zurückgehen und nach jeder Auswahl gelöscht).
+
+### Downloads
+- Sku-Ever-0.80.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.79.
+- Wer schon 0.79 hat, kann nach dem Update mit /reload neu laden. Von einer älteren Version aus das Spiel einmal ganz beenden und neu starten, weil mit 0.79 neue Dateien dazugekommen sind.
+
 ## Sku-Ever 0.79 (13.12.2026)
 
 ### Kurzfassung

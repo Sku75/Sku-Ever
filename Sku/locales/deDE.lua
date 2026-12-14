@@ -1660,6 +1660,7 @@ L["nicht festgelegt"] = "nicht festgelegt"
 L["Nicht genug Geld"] = "Nicht genug Geld"--->take from game
 L["Nicht genug Gold zum Reparieren"] = "Nicht genug Gold zum Reparieren"
 L["Nicht möglich, volle Abfrage läuft"] = "Nicht möglich, volle Abfrage läuft"
+L["Nicht auf der Leiste"] = "Nicht auf der Leiste"
 L["nicht sichtbar"] = "nicht sichtbar"
 L["nicht umbenannt"] = "nicht umbenannt"
 L["Nicht verkaufbar"] = "Nicht verkaufbar"

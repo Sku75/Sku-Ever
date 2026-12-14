@@ -1253,36 +1253,35 @@ local function MacrosMenuBuilder(aParentEntry)
 	tNewMenuSubEntry.sorting = true
 	tNewMenuSubEntry.OnEnter = function(self, aValue, aName)
 		self.selectTarget.itemID = nil
+		-- a macro only hovered (then back) must not stay chosen: "Bind key" placed it instead
+		self.selectTarget.macroID = nil
+		self.selectTarget.macroName = nil
 	end
 	tNewMenuSubEntry.BuildChildren = function(self)
 		local tHasEntries = false
 		local tGlobalOffset = 121
 		local global, perChar = GetNumMacros()
 
-		if global > 0 then
-			for x = 1, global do
-				local name, icon, body, isLocal = GetMacroInfo(x)
-				if name then
-					local tNewMenuSubSubEntry = SkuOptions:InjectMenuItems(self, {name}, SkuGenericMenuItem)
-					tNewMenuSubSubEntry.OnEnter = function(self, aValue, aName)
-						self.selectTarget.macroID = x
-						SkuOptions.currentMenuPosition.textFirstLine, SkuOptions.currentMenuPosition.textFull = name, body
-					end
-					tHasEntries = true
+		-- one entry per macro slot (account macros from 1, character macros from 121)
+		local tMenu = self
+		local function tAddMacro(x)
+			local name, icon, body, isLocal = GetMacroInfo(x)
+			if name then
+				local tNewMenuSubSubEntry = SkuOptions:InjectMenuItems(tMenu, {name}, SkuGenericMenuItem)
+				tNewMenuSubSubEntry.OnEnter = function(self, aValue, aName)
+					self.selectTarget.macroID = x
+					self.selectTarget.macroName = name
+					SkuOptions.currentMenuPosition.textFirstLine, SkuOptions.currentMenuPosition.textFull = name, body
 				end
+				tHasEntries = true
 			end
+		end
+		for x = 1, global do
+			tAddMacro(x)
 		end
 		if perChar > 0 then
 			for x = tGlobalOffset, tGlobalOffset + perChar do
-				local name, icon, body, isLocal = GetMacroInfo(x)
-				if name then
-					local tNewMenuSubSubEntry = SkuOptions:InjectMenuItems(self, {name}, SkuGenericMenuItem)
-					tNewMenuSubSubEntry.OnEnter = function(self, aValue, aName)
-						self.selectTarget.macroID = x
-						SkuOptions.currentMenuPosition.textFirstLine, SkuOptions.currentMenuPosition.textFull = name, body
-					end
-					tHasEntries = true
-				end
+				tAddMacro(x)
 			end
 		end
 
@@ -1361,6 +1360,8 @@ end
 -- Pet bar. Forever has no SetPetAction on the scanning tooltip, so the tooltip text comes from the tooltip data
 -- (C_TooltipInfo.GetPetAction); the bar's buttons have no global names, only the list PetActionBar.actionButtons.
 local function tPetActionTooltipText(aSlot)
+	-- GetPetAction errors on an invalid slot ("outside of expected range")
+	if type(aSlot) ~= "number" or aSlot < 1 then return nil end
 	if Sku.isForever then
 		local tLines = SkuCore:TooltipDataLines(C_TooltipInfo.GetPetAction(aSlot))
 		return tLines and SkuUtil:Unescape(table.concat(tLines, "\r\n")) or nil
@@ -1373,6 +1374,105 @@ local function tPetActionTooltipText(aSlot)
 	end
 end
 
+-- Pet control actions (attack, follow, stances ...) on the pet bar right now, as a list of {token, slot}. They can
+-- only be moved out of their slot (PickupPetAction), so one not on the bar is not offered. Read fresh each time:
+-- slots change with every move. Any token counts, newer clients have other ones.
+local tPetControlTokens = {
+	PET_MODE_AGGRESSIVE = true,
+	PET_MODE_PASSIVE = true,
+	PET_MODE_DEFENSIVE = true,
+	PET_ACTION_ATTACK = true,
+	PET_ACTION_WAIT = true,
+	PET_ACTION_FOLLOW = true,
+}
+local function tPetControlActions()
+	local tResult, tSeen = {}, {}
+	for x = 1, NUM_PET_ACTION_SLOTS do
+		local name, _, isToken = GetPetActionInfo(x)
+		if name and (isToken or tPetControlTokens[name]) and not tSeen[name] then
+			tSeen[name] = true
+			tResult[#tResult + 1] = {token = name, slot = x}
+		end
+	end
+	return tResult
+end
+
+-- Pet commands in the pet spellbook, as a list of {name, index, actionID}. Measured on Forever (13.12.2026):
+-- every pet spellbook entry is a PetAction; the commands (attack, stay, the stances ...) have an actionID and no
+-- spellID, the pet's spells have both. Unlike the bar, the book always holds every command.
+local function tPetBookCommands()
+	local tResult = {}
+	if not (C_SpellBook and C_SpellBook.GetSpellBookItemInfo and C_SpellBook.HasPetSpells and Enum and Enum.SpellBookSpellBank) then
+		return tResult
+	end
+	for i = 1, C_SpellBook.HasPetSpells() or 0 do
+		local tInfo = C_SpellBook.GetSpellBookItemInfo(i, Enum.SpellBookSpellBank.Pet)
+		if tInfo and tInfo.name and tInfo.actionID and not tInfo.spellID then
+			tResult[#tResult + 1] = {name = tInfo.name, index = i, actionID = tInfo.actionID}
+		end
+	end
+	return tResult
+end
+
+-- Tooltip text of a pet spellbook entry; nil (silent) if the client has no such tooltip data or it fails.
+local function tPetBookTooltipText(aIndex)
+	if not (C_TooltipInfo and C_TooltipInfo.GetSpellBookItem) then return nil end
+	local tOk, tData = pcall(C_TooltipInfo.GetSpellBookItem, aIndex, Enum.SpellBookSpellBank.Pet)
+	if not tOk then return nil end
+	local tLines = SkuCore:TooltipDataLines(tData)
+	return tLines and SkuUtil:Unescape(table.concat(tLines, "\r\n")) or nil
+end
+
+-- Picks something up with aPickup(...) and puts it onto pet bar slot aSlot (the slot's old content falls off the
+-- bar), only if it really is on the cursor afterwards (measured on Forever: "petaction" for pet spells and pet
+-- commands): PickupPetAction with an empty cursor would pick the slot's content up instead, and ClearCursor would
+-- throw it away. Returns true if placed.
+local function tPetCursorToSlot(aSlot, aPickup, ...)
+	ClearCursor()
+	local tOk, tErr = pcall(aPickup, ...)
+	if not tOk then dprint("pet bar pickup failed", tErr) end
+	if not tOk or GetCursorInfo() ~= "petaction" then
+		ClearCursor()
+		return false
+	end
+	PickupPetAction(aSlot)
+	ClearCursor()
+	return true
+end
+
+-- Puts aCommand (an entry of tPetBookCommands) onto pet bar slot aSlot, only if its spellbook index still holds
+-- that command (the book changes with the pet). Returns true if placed.
+local function tPlacePetBookCommand(aCommand, aSlot)
+	local tBank = Enum.SpellBookSpellBank.Pet
+	local tInfo = C_SpellBook.GetSpellBookItemInfo(aCommand.index, tBank)
+	if not tInfo or tInfo.spellID or tInfo.actionID ~= aCommand.actionID then return false end
+	return tPetCursorToSlot(aSlot, C_SpellBook.PickupSpellBookItem, aCommand.index, tBank)
+end
+
+-- "not possible right now" when something could not be put onto a button. Said at once: after ENTER the menu
+-- queues the (unchanged) button behind it without a reset. Engine 2 puts it into the same queue as the menu voice;
+-- the other one has its own queue and would talk over it.
+local function tSayNotPossible()
+	SkuOptions.Voice:OutputStringBTtts(L["not possible right now"], false, true, 0.2, nil, nil, nil, 2)
+end
+
+-- Picks something up with aPickup(...) and puts it onto action slot aAction (the slot's old content goes to the
+-- cursor and is dropped), only if something really is on the cursor afterwards; the cursor is cleared before, so it
+-- is what aPickup took, of whatever type (a class mount may not show as "spell"). Measured on Forever: an item not
+-- owned and an empty macro slot leave the cursor empty. Returns true if placed.
+local function tCursorToAction(aAction, aPickup, ...)
+	ClearCursor()
+	local tOk, tErr = pcall(aPickup, ...)
+	if not tOk then dprint("action bar pickup failed", tErr) end
+	if not tOk or not GetCursorInfo() then
+		ClearCursor()
+		return false
+	end
+	PlaceAction(aAction)
+	ClearCursor()
+	return true
+end
+
 local function tPetBarButton(aActionBarName, aSlot)
 	local tObj = _G[tActionBarData[aActionBarName].buttonName..aSlot]
 	if not tObj and Sku.isForever then
@@ -1381,7 +1481,7 @@ local function tPetBarButton(aActionBarName, aSlot)
 	return tObj
 end
 
-local function SpellBookMenuBuilder(aParentEntry, aBooktype, aIsPet, aButtonsWithCurrentPetControlAction)
+local function SpellBookMenuBuilder(aParentEntry, aBooktype, aIsPet)
 	aIsPet = aIsPet or false
 	local tNewMenuSubEntry = SkuOptions:InjectMenuItems(aParentEntry, {L["Assign nothing"]}, SkuGenericMenuItem)
 
@@ -1419,6 +1519,9 @@ local function SpellBookMenuBuilder(aParentEntry, aBooktype, aIsPet, aButtonsWit
 		tNewMenuSubEntry.sorting = true
 		tNewMenuSubEntry.OnEnter = function(self, aValue, aName)
 			self.selectTarget.spellID = nil
+			-- a pet control action only hovered (then Escape) must not stay chosen for the next selection
+			self.selectTarget.petDefaultControlId = nil
+			self.selectTarget.petBookCommand = nil
 		end
 		tNewMenuSubEntry.BuildChildren = function(self)
 			local tHasEntries = false
@@ -1460,6 +1563,7 @@ local function SpellBookMenuBuilder(aParentEntry, aBooktype, aIsPet, aButtonsWit
 							local tNewMenuSubSubEntry = SkuOptions:InjectMenuItems(self, {spellName..";"..spellSubName}, SkuGenericMenuItem)
 							tNewMenuSubSubEntry.OnEnter = function(self, aValue, aName)
 								self.selectTarget.petDefaultControlId = nil
+								self.selectTarget.petBookCommand = nil
 								self.selectTarget.spellID = spellID
 								-- Shift-Down on a spell read out nothing at all. It reads
 								-- currentMenuPosition.textFull, and nothing here ever
@@ -1514,18 +1618,53 @@ local function SpellBookMenuBuilder(aParentEntry, aBooktype, aIsPet, aButtonsWit
 				end
 			end
 			if aIsPet == true then
-				for i, v in pairs(aButtonsWithCurrentPetControlAction) do
-					local tNewMenuSubSubEntry = SkuOptions:InjectMenuItems(self, {_G[i]}, SkuGenericMenuItem)
+				local tOnBar = {}
+				for _, tAction in ipairs(tPetControlActions()) do
+					local tLabel = _G[tAction.token] or tAction.token
+					tOnBar[tLabel] = true
+					local tNewMenuSubSubEntry = SkuOptions:InjectMenuItems(self, {tLabel}, SkuGenericMenuItem)
 					tNewMenuSubSubEntry.OnEnter = function(self, aValue, aName)
 						self.selectTarget.spellID = nil
-						self.selectTarget.petDefaultControlId = v
-						local tText = tPetActionTooltipText(v)
+						self.selectTarget.petBookCommand = nil
+						self.selectTarget.petDefaultControlId = tAction.slot
+						local tText = tPetActionTooltipText(tAction.slot)
 						if tText then
 							SkuOptions.currentMenuPosition.textFirstLine, SkuOptions.currentMenuPosition.textFull = SkuCore:ItemName_helper(tText)
 						end
 					end
 					tHasEntries = true
 
+				end
+
+				-- commands that are not on the bar: in their own submenu after the bar's commands, taken from the pet
+				-- spellbook. "On the bar" is matched by name (book name = bar label; measured on the German client).
+				local tMissing = {}
+				for _, tCommand in ipairs(tPetBookCommands()) do
+					if not tOnBar[tCommand.name] then
+						tMissing[#tMissing + 1] = tCommand
+					end
+				end
+				if #tMissing > 0 then
+					local tNotOnBar = SkuOptions:InjectMenuItems(self, {L["Nicht auf der Leiste"]}, SkuGenericMenuItem)
+					tNotOnBar.dynamic = true
+					tNotOnBar.sorting = true
+					-- same reset as "Begleiter" itself: forget any hovered choice
+					tNotOnBar.OnEnter = self.OnEnter
+					tNotOnBar.BuildChildren = function(self)
+						for _, tCommand in ipairs(tMissing) do
+							local tEntry = SkuOptions:InjectMenuItems(self, {tCommand.name}, SkuGenericMenuItem)
+							tEntry.OnEnter = function(self, aValue, aName)
+								self.selectTarget.spellID = nil
+								self.selectTarget.petDefaultControlId = nil
+								self.selectTarget.petBookCommand = tCommand
+								local tText = tPetBookTooltipText(tCommand.index)
+								if tText then
+									SkuOptions.currentMenuPosition.textFirstLine, SkuOptions.currentMenuPosition.textFull = SkuCore:ItemName_helper(tText)
+								end
+							end
+						end
+					end
+					tHasEntries = true
 				end
 			end
 
@@ -1564,6 +1703,7 @@ local function ActionBarMenuBuilder(aParentEntry, aActionBarName, aBooktype)
 				self.spellID = nil
 				self.itemID = nil
 				self.macroID = nil
+				self.macroName = nil
 				self.companionID = nil
 				self.equipmentSetID = nil
 				if self.buttonObj.action then
@@ -1579,26 +1719,20 @@ local function ActionBarMenuBuilder(aParentEntry, aActionBarName, aBooktype)
 					PickupAction(self.buttonObj.action)
 					ClearCursor()
 				elseif self.spellID then
-					ClearCursor()
-					PickupAction(self.buttonObj.action)
-					ClearCursor()
-					if self.spellID then
-						PickupSpell(self.spellID)
-						if CursorHasSpell() then
-							PlaceAction(self.buttonObj.action)
-							ClearCursor()
-						end
+					if not tCursorToAction(self.buttonObj.action, PickupSpell, self.spellID) then
+						tSayNotPossible()
 					end
 				elseif self.itemID then
-					ClearCursor()
-					PickupItem(self.itemID)
-					PlaceAction(self.buttonObj.action)
-					ClearCursor()
+					if not tCursorToAction(self.buttonObj.action, PickupItem, self.itemID) then
+						tSayNotPossible()
+					end
 				elseif self.macroID then
-					ClearCursor()
-					PickupMacro(self.macroID)
-					PlaceAction(self.buttonObj.action)
-					ClearCursor()
+					-- macros are kept by slot, and the slots move up when one before is deleted: only the chosen macro
+					local tName = GetMacroInfo(self.macroID)
+					if not tName or tName ~= self.macroName
+						or not tCursorToAction(self.buttonObj.action, PickupMacro, self.macroID) then
+						tSayNotPossible()
+					end
 				elseif self.companionID then
 					ClearCursor()
 					PickupAction(self.buttonObj.action)
@@ -1636,6 +1770,7 @@ local function ActionBarMenuBuilder(aParentEntry, aActionBarName, aBooktype)
 				self.spellID = nil
 				self.itemID = nil
 				self.macroID = nil
+				self.macroName = nil
 			end
 			tNewMenuEntry.BuildChildren = function(self)
 				if aBooktype then
@@ -1655,25 +1790,6 @@ end
 local function PetActionBarMenuBuilder(aParentEntry, aActionBarName, aBooktype)
 	if not aParentEntry or not aActionBarName then return end
 
-	local tButtonsWithCurrentPetControlAction = {
-		PET_MODE_AGGRESSIVE = -1,
-		PET_MODE_PASSIVE = -1,
-		PET_MODE_DEFENSIVE = -1,
-		PET_ACTION_ATTACK = -1,
-		PET_ACTION_WAIT = -1,
-		PET_ACTION_FOLLOW = -1,
-	}
-
-	for x = 1, NUM_PET_ACTION_SLOTS do
-		local tButtonObj = tPetBarButton(aActionBarName, x)
-		if tButtonObj then
-			local name = GetPetActionInfo(x)
-			if name and tButtonsWithCurrentPetControlAction[name] then
-				tButtonsWithCurrentPetControlAction[name] = x
-			end
-		end
-	end
-
 	for x = 1, NUM_PET_ACTION_SLOTS do
 		local tButtonObj = tPetBarButton(aActionBarName, x)
 		if tButtonObj then
@@ -1688,6 +1804,8 @@ local function PetActionBarMenuBuilder(aParentEntry, aActionBarName, aBooktype)
 				self.spellID = nil
 				self.itemID = nil
 				self.macroID = nil
+				self.petDefaultControlId = nil
+				self.petBookCommand = nil
 				if self.buttonObj:GetID() and name then
 					local tText = tPetActionTooltipText(x)
 					if tText then
@@ -1701,13 +1819,14 @@ local function PetActionBarMenuBuilder(aParentEntry, aActionBarName, aBooktype)
 				if aName == L["Assign nothing"] then
 					PickupPetAction(self.buttonObj:GetID())
 					ClearCursor()
+				elseif self.petBookCommand then
+					if not tPlacePetBookCommand(self.petBookCommand, self.buttonObj:GetID()) then
+						tSayNotPossible()
+					end
 				elseif self.spellID and not self.petDefaultControlId then
-					ClearCursor()
-					if self.spellID then
-						PickupPetSpell(self.spellID)
-						PickupPetAction(self.buttonObj:GetID())
-						ClearCursor()
-					end					
+					if not tPetCursorToSlot(self.buttonObj:GetID(), PickupPetSpell, self.spellID) then
+						tSayNotPossible()
+					end
 				elseif self.petDefaultControlId then
 					PickupPetAction(self.petDefaultControlId)
 					PickupPetAction(self.buttonObj:GetID())
@@ -1725,9 +1844,12 @@ local function PetActionBarMenuBuilder(aParentEntry, aActionBarName, aBooktype)
 
 				self.name = L["Button"].." "..x..";"..ButtonContentNameHelper("pet", self.id, subType, aActionBarName, self.id)
 				self.spellID = nil
+				-- else the next selection under this button (e.g. "Bind key") moved the control action again
+				self.petDefaultControlId = nil
+				self.petBookCommand = nil
 			end
 			tNewMenuEntry.BuildChildren = function(self)
-				SpellBookMenuBuilder(self, aBooktype, true, tButtonsWithCurrentPetControlAction)
+				SpellBookMenuBuilder(self, aBooktype, true)
 				local tNewMenuSubEntry = SkuOptions:InjectMenuItems(self, {L["Bind key"]}, SkuGenericMenuItem)
 
 				-- "Permanent"-Schalter (Autocast). Das Pet würfelt
