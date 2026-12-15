@@ -1969,6 +1969,35 @@ local function tGroupHits(aHits)
    return rList
 end
 
+-- [Forever, 15.12.2026] Quick waypoint of find number aSlot ("Schnellwegpunkt 1..3") and which of them is the selected one now.
+local function tQuickName(aSlot)
+   return L["Quick waypoint"] .. ";" .. aSlot
+end
+
+local function tSelectedSlot()
+   local tSel = SkuSettings:Sub("SkuNav").selectedWaypoint
+   if not tSel or tSel == "" then return nil end
+   for i = 1, WATCH_MAX_FINDS do
+      if tSel == tQuickName(i) then return i end
+   end
+   return nil
+end
+
+-- [Forever, 15.12.2026] The herb or ore of a find is gone (picked): when its quick waypoint is the one being followed, that
+-- waypoint ends like a reached Sku waypoint (success tone, "Arrived", beacon off). Only while the waypoint still lies on this find:
+-- a waypoint that was set again or moved by hand is left alone.
+local function tFindGone(aFind)
+   if not aFind.slot then return end
+   if tSelectedSlot() ~= aFind.slot then return end
+   local tWp = SkuNav:GetWaypointData2(tQuickName(aFind.slot))
+   if not tWp or math.abs((tWp.worldX or 0) - aFind.x) > 1 or math.abs((tWp.worldY or 0) - aFind.y) > 1 then return end
+   pcall(function()
+      SkuOptions.Voice:OutputString("sound-success2", true, true, 0.3)
+      SkuOptions.Voice:OutputString(L["Arrived;at;waypoint"], false, true, 0, true)
+      SkuNav:SelectWP("", true)
+   end)
+end
+
 -- The finds not said yet. A find is forgotten when its place was read empty WATCH_FORGET_MISSES checks in a row: one empty read of a
 -- neighbouring point must not make the same dot be said again.
 local function tNewFinds(aFinds, aRead)
@@ -1985,7 +2014,10 @@ local function tNewFinds(aFinds, aRead)
          a.misses = 0
       elseif tAsked then
          a.misses = a.misses + 1
-         if a.misses >= WATCH_FORGET_MISSES then table.remove(tAnnounced, i) end
+         if a.misses >= WATCH_FORGET_MISSES then
+            table.remove(tAnnounced, i)
+            tFindGone(a)
+         end
       end
    end
    local rNew = {}
@@ -2000,11 +2032,31 @@ local function tNewFinds(aFinds, aRead)
 end
 
 local function tAnnounce(aFinds)
+   -- [Forever, 15.12.2026] The quick waypoint that is being followed is never given to another find (its target and beacon would
+   -- jump away from the walker): the finds go to the free ones. A find that lies on the followed waypoint keeps that one. Finds
+   -- without a free waypoint are not said now; they are new again at the next check.
+   local tKept = tSelectedSlot()
+   local tKeptWp = tKept and SkuNav:GetWaypointData2(tQuickName(tKept))
+   local tFree = {}
+   for s = 1, WATCH_MAX_FINDS do
+      if s ~= tKept then tFree[#tFree + 1] = s end
+   end
+   local tPlan = {}
+   local tKeptUsed = false
+   for _, f in ipairs(aFinds) do
+      if tKeptWp and not tKeptUsed and (f.x - tKeptWp.worldX) ^ 2 + (f.y - tKeptWp.worldY) ^ 2 <= WATCH_SAME_YD ^ 2 then
+         tKeptUsed = true
+         tPlan[#tPlan + 1] = { find = f, slot = tKept, write = false }
+      elseif #tFree > 0 then
+         tPlan[#tPlan + 1] = { find = f, slot = table.remove(tFree, 1), write = true }
+      end
+   end
+   if #tPlan == 0 then return end
    local tParts = {}
-   for i = 1, math.min(#aFinds, WATCH_MAX_FINDS) do
-      local f = aFinds[i]
-      tAnnounced[#tAnnounced + 1] = { x = f.x, y = f.y, misses = 0 }
-      tParts[#tParts + 1] = f.name .. " " .. SkuNav.Geo:GetDirectionToAsString(f.x, f.y) .. " " .. math.floor(f.dist) .. " " .. L["Meter"]
+   for _, p in ipairs(tPlan) do
+      local f = p.find
+      tAnnounced[#tAnnounced + 1] = { x = f.x, y = f.y, misses = 0, slot = p.slot }
+      tParts[#tParts + 1] = f.name .. " " .. L["Quick waypoint"] .. " " .. p.slot .. " " .. SkuNav.Geo:GetDirectionToAsString(f.x, f.y) .. " " .. math.floor(f.dist) .. " " .. L["Meter"]
    end
    -- engine = 2: Blizzard TTS. Without it the line goes to the recorded-audio voice, which has no resource names.
    pcall(function() SkuOptions.Voice:OutputStringBTtts(table.concat(tParts, ", "), { overwrite = false, wait = true, length = 0.2, engine = 2 }) end)
@@ -2012,16 +2064,20 @@ local function tAnnounce(aFinds)
       local tAreaId = SkuNav.Geo:GetCurrentAreaId()
       local tContinentId = select(3, SkuNav.Geo:GetAreaData(tAreaId)) or -1
       -- in the order they were said; a waypoint without a new find keeps its old place
-      for i = 1, math.min(#aFinds, WATCH_MAX_FINDS) do
-         SkuNav:SetWaypoint(L["Quick waypoint"] .. ";" .. i, {
+      for _, p in ipairs(tPlan) do
+       if p.write then
+         SkuNav:SetWaypoint(tQuickName(p.slot), {
             ["contintentId"] = tContinentId,
             ["areaId"] = tAreaId,
-            ["worldX"] = aFinds[i].x,
-            ["worldY"] = aFinds[i].y,
+            ["worldX"] = p.find.x,
+            ["worldY"] = p.find.y,
             ["createdAt"] = GetTime(),
             ["createdBy"] = "SkuCore",
-            ["size"] = 1,
+            -- [Forever, 15.12.2026] size 4 (= 4 yd): a herb or ore is picked from about 5 yd, and the spawn point is only known
+            -- to a few yd. At size 1 the point was hardly ever "reached", so it never ended like a Sku waypoint does.
+            ["size"] = 4,
          })
+       end
       end
    end)
 end

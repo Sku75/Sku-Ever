@@ -2,6 +2,24 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.82 (15.12.2026)
+
+### Kurzfassung
+- Die automatische Kraut- und Erzsuche (Fundstellen) beendet einen Fundpunkt jetzt wie einen erreichten Sku-Wegpunkt: Erreicht-Ton, „Angekommen am Wegpunkt“, Beacon aus.
+- Ein Fundpunkt gilt ab etwa 4 Metern als erreicht (vorher 1 Meter, das traf man kaum).
+- Der Schnellwegpunkt, zu dem du gerade gehst, wird nicht mehr von einem neuen Fund überschrieben. Neue Funde gehen auf die anderen Schnellwegpunkte.
+- Die Ansage nennt jetzt den Schnellwegpunkt zu jedem Fund, zum Beispiel „Silberblatt Schnellwegpunkt 1 Nordwest 20 Meter“.
+- Im Spiel getestet: Größe 4, die Nummer in der Ansage und dass ein gewählter Schnellwegpunkt stehen bleibt. Noch nicht getestet: Ende des Fundpunkts, wenn die Pflanze gepflückt ist.
+
+### Fundstellen (Kräuter und Erz)
+Was: Bisher bekam jeder neue Fund Schnellwegpunkt 1, 2, 3 der Reihe nach. Dadurch sprang das Ziel, zu dem man gerade ging, auf einen anderen Ort, und der Beacon blieb am alten Platz. Außerdem war der Fundpunkt so klein, dass man ihn beim Pflücken fast nie traf und er nie endete.
+Wie: SkuCore/minimapScanner.lua (nur WoW Forever).
+
+### Downloads
+- Sku-Ever-0.82.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.81.
+- Wer schon 0.81 hat, kann nach dem Update mit /reload neu laden. Von einer älteren Version aus das Spiel einmal ganz beenden und neu starten.
+
 ## Sku-Ever 0.81 (14.12.2026)
 
 ### Kurzfassung
