@@ -2,6 +2,23 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.83 (16.12.2026)
+
+### Kurzfassung
+- Neu: Sku sagt „Lagerfeuer in Reichweite, hinsetzen“, sobald du nah genug an einem Lagerfeuer bist.
+- Neu: Im Gemütlichen Schlafsack sagt Sku „Schlafsack-Bonus 1 Prozent“, „2 Prozent“ und „3 Prozent“.
+- Beide Ansagen kommen auch, wenn die Buff-Ansagen ausgeschaltet sind, aber nicht im Kampf.
+- Beide sind im Spiel noch nicht getestet.
+
+### Lagerfeuer und Schlafsack
+Was: Den Radius eines Lagerfeuers bekam man nicht mit, und beim Schlafsack wusste man nicht, welche Stufe man schon hat.
+Wie: SkuCore/buffAnnounce.lua (nur WoW Forever). Das Feuer wird am Buff „Welcoming Campfire“ erkannt, der Schlafsack am Buff „Gut erholt“.
+
+### Downloads
+- Sku-Ever-0.83.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.82.
+- Wer schon 0.82 hat, kann nach dem Update mit /reload neu laden. Von einer älteren Version aus das Spiel einmal ganz beenden und neu starten.
+
 ## Sku-Ever 0.82 (15.12.2026)
 
 ### Kurzfassung
