@@ -45,6 +45,10 @@ namespace SkuInstaller
 
         public bool NeedsGameClosed;
 
+        /// <summary>Every Sku addon checked for this client (the core set plus the chosen voice pack).</summary>
+        public System.Collections.Generic.List<AddonSpec> CheckedSpecs =
+            new System.Collections.Generic.List<AddonSpec>();
+
         /// <summary>Required game-client CVars that are currently wrong and need writing.</summary>
         public bool SettingsNeedWriting;
         public System.Collections.Generic.List<string> SettingsIssues =
@@ -80,7 +84,13 @@ namespace SkuInstaller
 
         /// <summary>One temp root for every download/extract artifact, so leftovers
         /// from a crashed run can be swept in one shot.</summary>
-        private static string TempRoot => Path.Combine(Path.GetTempPath(), "SkuInstaller");
+        internal static string TempRoot => Path.Combine(Path.GetTempPath(), "SkuInstaller");
+
+        /// <summary>The partial update the last <see cref="InstallAddonAsync"/> did, or null after a full download or none.</summary>
+        public DeltaResult LastDelta { get; private set; }
+
+        /// <summary>Files the last <see cref="InstallAddonAsync"/> could not write (in use); 0 when complete.</summary>
+        public int LastLocked { get; private set; }
 
         public AddonInstaller(string addonsFolder, GitHubClient github,
                               InstallManifest manifest, Action<InstallProgress> report)
@@ -256,6 +266,8 @@ namespace SkuInstaller
                                                   System.Threading.CancellationToken cancel =
                                                       default(System.Threading.CancellationToken))
         {
+            LastLocked = 0;
+            LastDelta = null;
             if (resolved == null)
             {
                 _report(new InstallProgress { Addon = spec.DisplayName, Phase = "skip",
@@ -286,6 +298,49 @@ namespace SkuInstaller
                     Percent = 100, Message = Loc.Format("ai.upToDate", spec.DisplayName, resolved.Tag) });
                 Logger.Info($"{spec.FolderName}: up to date at {resolved.Tag}, skipping.");
                 return false;
+            }
+
+            // Installed already (and not a repair): try to fetch only the files that
+            // changed. Anything unusual makes TryApplyAsync return null without
+            // having written a file, and the full download below runs as before.
+            if (!force && present)
+            {
+                _report(new InstallProgress { Addon = spec.DisplayName, Phase = "compare", Percent = -1,
+                    Message = Loc.Format("ai.comparing", spec.DisplayName) });
+                long lastMb = -1;
+                var delta = await DeltaUpdate.TryApplyAsync(_github, resolved.DownloadUrl, targetDir, spec.FolderName,
+                    removeOrphans: !WowLocator.IsGameRunning(), progress: (done, total) =>
+                    {
+                        long mbDone = done / 1048576;
+                        if (mbDone == lastMb) return;
+                        lastMb = mbDone;
+                        _report(new InstallProgress { Addon = spec.DisplayName, Phase = "download",
+                            Percent = total > 0 ? (int)(done * 100 / total) : -1,
+                            Message = Loc.Format("ai.downloading", spec.DisplayName,
+                                                 $"{mbDone} / {Math.Max(1, total / 1048576)} MB") });
+                    }, cancel: cancel, comparing: (done, total) =>
+                        _report(new InstallProgress { Addon = spec.DisplayName, Phase = "compare",
+                            Percent = total > 0 ? done * 100 / total : -1,
+                            Message = Loc.Format("ai.comparing", spec.DisplayName) }));
+                if (delta != null)
+                {
+                    LastDelta = delta;
+                    LastLocked = delta.Locked;
+                    if (delta.Locked > 0)
+                    {
+                        _report(new InstallProgress { Addon = spec.DisplayName, Phase = "done", Percent = 100,
+                            Message = Loc.Format("ai.locked", spec.DisplayName, delta.Locked) });
+                        Logger.Warning($"{spec.FolderName}: {delta.Locked} file(s) in use; tag NOT recorded so it retries.");
+                    }
+                    else
+                    {
+                        _manifest.SetTag(spec.FolderName, resolved.Tag);
+                        _report(new InstallProgress { Addon = spec.DisplayName, Phase = "done", Percent = 100,
+                            Message = Loc.Format("ai.installed", spec.DisplayName, resolved.Tag) + " " + DeltaUpdate.Describe(delta) + "." });
+                        Logger.Info($"{spec.FolderName}: installed {resolved.Tag} by partial update.");
+                    }
+                    return true;
+                }
             }
 
             // Transient artifacts live under one temp root (see CleanupTempRoot).
@@ -360,6 +415,7 @@ namespace SkuInstaller
                     locked = OverwriteInPlace(source, targetDir);
                 }
 
+                LastLocked = locked;
                 if (locked > 0)
                 {
                     // Don't record the new tag if some files couldn't be written —
@@ -425,7 +481,26 @@ namespace SkuInstaller
         private static void SafeDeleteDirectory(string dir)
         {
             try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+            catch (UnauthorizedAccessException)
+            {
+                // A read-only file blocks .NET Framework's recursive delete: clear the
+                // flag (never following links) and try once more.
+                try
+                {
+                    ClearReadOnly(dir);
+                    Directory.Delete(dir, true);
+                }
+                catch (Exception ex) { Logger.Warning($"Could not delete {dir}: {ex.Message}"); }
+            }
             catch (Exception ex) { Logger.Warning($"Could not delete {dir}: {ex.Message}"); }
+        }
+
+        private static void ClearReadOnly(string dir)
+        {
+            foreach (var f in Directory.GetFiles(dir))
+                File.SetAttributes(f, File.GetAttributes(f) & ~FileAttributes.ReadOnly);
+            foreach (var d in Directory.GetDirectories(dir))
+                if (!IsReparsePoint(d)) ClearReadOnly(d);
         }
 
         private static void TryDelete(string file)

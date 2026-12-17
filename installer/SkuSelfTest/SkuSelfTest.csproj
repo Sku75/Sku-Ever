@@ -41,6 +41,9 @@
     <Compile Include="..\SkuInstaller\LoginToolInstaller.cs" Link="LoginToolInstaller.cs" />
     <Compile Include="..\SkuInstaller\ManagedAddons.cs"   Link="ManagedAddons.cs" />
     <Compile Include="..\SkuInstaller\InstallTarget.cs"   Link="InstallTarget.cs" />
+    <Compile Include="..\SkuInstaller\ManagedSources.cs"  Link="ManagedSources.cs" />
+    <Compile Include="..\SkuInstaller\RunSummary.cs"      Link="RunSummary.cs" />
+    <Compile Include="..\SkuInstaller\DeltaUpdate.cs"     Link="DeltaUpdate.cs" />
   </ItemGroup>
 
 </Project>

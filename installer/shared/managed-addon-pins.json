@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "comment": "Newest CurseForge files of the addons without GitHub releases, per client (forever, era, anniversary). Read by the Windows installer at every start; maintained with the release tool (zusatz-addons). Only the keys CurseAtlasLootContinued, CurseDetails and CurseBugGrabber and https URLs on edge.forgecdn.net / mediafilez.forgecdn.net are accepted; every file is checked against its sha256. A client without an entry keeps the installer's built-in version.",
+  "packages": [
+    {
+      "key": "CurseAtlasLootContinued",
+      "clients": [
+        "anniversary"
+      ],
+      "version": "13122",
+      "url": "https://mediafilez.forgecdn.net/files/10372/853/AtlasLootContinued-Anniversary_13122.zip",
+      "sha256": "c5c2f14e1d5cffaaa2b7d92be8b22b8b5e7307d651414af73b63505766276375"
+    },
+    {
+      "key": "CurseAtlasLootContinued",
+      "clients": [
+        "era"
+      ],
+      "version": "13121",
+      "url": "https://mediafilez.forgecdn.net/files/10372/468/AtlasLootContinued-ERA_13121.zip",
+      "sha256": "83dd8b93776110397f47bbfc6f87b3fc4f72abde9f5ae69c6f92c89ca4f48329"
+    },
+    {
+      "key": "CurseAtlasLootContinued",
+      "clients": [
+        "forever"
+      ],
+      "version": "13123",
+      "url": "https://mediafilez.forgecdn.net/files/10373/17/AtlasLootContinued-Forever_13123.zip",
+      "sha256": "d6dc641df74ed6b9ce92796fc07078837c67df1d49e6d15d421b2af2f1488ea3"
+    },
+    {
+      "key": "CurseBugGrabber",
+      "clients": [
+        "anniversary"
+      ],
+      "version": "v12.1.4",
+      "url": "https://mediafilez.forgecdn.net/files/10148/942/!BugGrabber-v12.1.4.zip",
+      "sha256": "fc1ecfa9a7a132d5d9df283fc021ebefe793dc3e15bf40910e6b0577e8dbc3c7"
+    },
+    {
+      "key": "CurseBugGrabber",
+      "clients": [
+        "era"
+      ],
+      "version": "v12.1.4",
+      "url": "https://mediafilez.forgecdn.net/files/10148/942/!BugGrabber-v12.1.4.zip",
+      "sha256": "fc1ecfa9a7a132d5d9df283fc021ebefe793dc3e15bf40910e6b0577e8dbc3c7"
+    },
+    {
+      "key": "CurseBugGrabber",
+      "clients": [
+        "forever"
+      ],
+      "version": "v12.1.4",
+      "url": "https://mediafilez.forgecdn.net/files/10148/942/!BugGrabber-v12.1.4.zip",
+      "sha256": "fc1ecfa9a7a132d5d9df283fc021ebefe793dc3e15bf40910e6b0577e8dbc3c7"
+    },
+    {
+      "key": "CurseDetails",
+      "clients": [
+        "anniversary"
+      ],
+      "version": "20261210.15472.172",
+      "url": "https://mediafilez.forgecdn.net/files/10187/926/Details-Details.20261210.15472.172.zip",
+      "sha256": "2196197369b014884a46eec9f672bfa59866df366662007147ed9a6c0eb2cff3"
+    },
+    {
+      "key": "CurseDetails",
+      "clients": [
+        "era"
+      ],
+      "version": "20261210.15472.172",
+      "url": "https://mediafilez.forgecdn.net/files/10187/926/Details-Details.20261210.15472.172.zip",
+      "sha256": "2196197369b014884a46eec9f672bfa59866df366662007147ed9a6c0eb2cff3"
+    },
+    {
+      "key": "CurseDetails",
+      "clients": [
+        "forever"
+      ],
+      "version": "20261210.15472.172",
+      "url": "https://mediafilez.forgecdn.net/files/10187/926/Details-Details.20261210.15472.172.zip",
+      "sha256": "2196197369b014884a46eec9f672bfa59866df366662007147ed9a6c0eb2cff3"
+    }
+  ]
+}

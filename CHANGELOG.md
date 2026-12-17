@@ -2,6 +2,32 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.85 (17.12.2026)
+
+### Kurzfassung
+- Neuer Windows-Installer 1.8: Er lädt bei Sku nur noch die geänderten Dateien, hält die Zusatz-AddOns aktuell und sagt am Ende zu jedem AddOn, was passiert ist.
+- Das WoW Login Tool aktualisiert sich ab jetzt über den Installer, zurzeit auf 4.4. Dafür ist kein neuer Installer mehr nötig.
+- Behoben: Sku versteht wieder, was Questie ab 12.20 über eine Quest sagt, zum Beispiel „Verfügbar“ oder „Nicht verfügbar: Bereits abgeschlossen“.
+- Im Spiel getestet mit Questie 12.21 und Login Tool 4.4. Enthält alles aus 0.84.
+
+### Installer 1.8
+Was: Bisher meldete der Installer auch dann Erfolg, wenn ein AddOn nicht geladen werden konnte, und einige Zusatz-AddOns blieben auf alten Versionen stehen. Jetzt nennt die Zusammenfassung Fehlschläge zuerst und mit Grund, dann nicht geprüfte, installierte und aktuelle AddOns. Ohne Internet sagt er nicht mehr „aktuell“, sondern „nicht geprüft“. Bei einem Fehlschlag legt er ein Protokoll auf den Desktop.
+Wie: Bei einem Update vergleicht er die installierten Dateien mit dem neuen Paket und lädt nur die geänderten. Der Vergleich kann bei Sku etwa eine Minute dauern. AtlasLoot Continued, Details und BugGrabber folgen einer Versionsliste, die mit jeder Sku-Version kommt. Questie, Deadly Boss Mods, BugSack und GTFO holt er in der neuesten Fassung. QuestieTrace, der Datensammler aus dem Questie-Paket, wird nicht neu installiert.
+
+### WoW Login Tool
+Was: Der Installer holt das Login Tool und seine Versionsnummer jetzt aus der Veröffentlichung von Sku TBC und bietet eine neue Fassung beim Start an. Läuft das Tool gerade, ersetzt er nichts und sagt das. Die eigenen Einstellungen bleiben erhalten.
+Wie: installer/SkuInstaller/LoginToolInstaller.cs. Der Link auf der Download-Seite zeigt auf dieselbe Datei.
+
+### Questie ab 12.20
+Was: Questie hat die Abfrage geändert, über die Sku erfährt, ob eine Quest verfügbar ist. Dadurch fehlte der Satz von Questie in den Quest-Angaben, und gesperrte Quests standen wieder in den Listen.
+Wie: SkuQuest/Options.lua erkennt die Fassung und fragt passend. Ältere Questie-Fassungen gehen weiter.
+
+### Downloads
+- Sku-Ever-Installer.exe ist neu (Version 1.8). Der installierte Updater bietet das Update auf 1.8 beim nächsten Start selbst an.
+- Sku-Ever-0.85.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip und die SkuEngine-ZIPs sind unverändert gegenüber 0.84.
+- Nach dem Update von Sku genügt Neuladen mit /reload. Hat der Installer auch andere AddOns erneuert, das Spiel einmal ganz beenden und neu starten.
+
 ## Sku-Ever 0.84 (17.12.2026)
 
 ### Kurzfassung

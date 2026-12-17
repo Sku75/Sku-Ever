@@ -1,5 +1,79 @@
 # WoW Logintool
 
+## 4.5 (noch nicht veröffentlicht)
+
+Drei Korrekturen für alle Clients aus der Arbeit an der koreanischen Fassung
+(dnz3d4c, Sku-Issue #37):
+
+**Ein von Hand festgelegter Spieltyp erkennt den laufenden Client trotzdem.**
+Bisher kehrte die Erkennung bei einer Festlegung sofort zurück, ohne sich den
+Client zu merken. Auf Forever wird der Sprachverlauf über die Prozessnummer des
+Clients angefordert; er wurde also nie angefordert, und jedes erneute
+Überfahren galt als stille Wiederholung. Jetzt merkt sich die Erkennung auch
+bei einer Festlegung den Client (Prozessnummer, Ordner, Startzeitpunkt für
+"das Spiel startet") und startet den Helfer früh; nur der Spieltyp wird nicht
+umgeschaltet, und das Log sagt das.
+
+**Forever: nach einem Fehler des Helfers neu lesen.** Meldete der Helfer einen
+Fehler, blieb das Tool auf der alten Seite stehen. Jetzt verwirft es die Seite
+und startet den Helfer neu.
+
+**Realmnamen mit nicht-lateinischen Buchstaben.** Beim Abgleich des Realms
+nach einem Wechsel (Era/BC) blieben nur A bis Z und Ziffern übrig; ein
+kyrillischer oder koreanischer Name wurde leer, und die Prüfung endete immer
+mit "unbekannt". Jetzt zählen alle Buchstaben, auch Umlaute. Lateinische Namen
+ergeben denselben Schlüssel wie vorher (offline geprüft).
+
+## 4.4 (2026-12-15)
+
+**Der Spieltyp aus der Ersteinrichtung legt das Tool nicht mehr fest.** Wer bei
+der Ersteinrichtung Burning Crusade wählte und später WoW: Forever startete,
+hörte auf jedem Bildschirm nur "Unbekannter Bildschirm": die Wahl in der
+Einrichtung setzte dieselbe Festlegung (`gGametypePin`) wie die Wahl von Hand
+im Menü, und dann erkennt das Tool den laufenden Client nie. Jetzt ist der
+Spieltyp aus der Einrichtung nur der Startwert, bis ein Client läuft; die
+Erkennung ersetzt ihn. Läuft das Spiel schon während der Einrichtung, schaut
+die Erkennung nach der Wahl noch einmal hin. "Spieltyp auswählen" im Menü legt
+weiterhin fest. Wer schon so festgelegt ist (gGametypePin=1 in settings.ini),
+wählt im Menü "Spieltyp automatisch erkennen". Im Spiel geprüft (15.12.): Einrichtung
+mit Burning Crusade, dann WoW: Forever gestartet, das Tool schaltete um.
+
+## 4.3 (2026-11-26)
+
+**Forever, Charakter erstellen: auf einem kleinen Bildschirm fehlten drei
+Klassen.** Ein Spieler mit einem Monitor 1024x768 bekam nur Schurke, Priester,
+Hexenmeister, Paladin, Druide und Schamane angeboten; Krieger, Jäger und Magier
+fehlten. Wenn die Klassenleiste nicht in zwei Reihen passt, legt das Spiel die
+Klassen in drei Reihen an (UpdateClassButtons); das Tool suchte die
+Klassennamen nur in den untersten 220 Einheiten, also nur in zwei Reihen. Jetzt
+reicht die Suche 340 Einheiten hoch. Zeilen aus dem Rassen-Text rechts, die auf
+dem kleinen Bildschirm in die Leiste reichen ("gewesel", "auskenn"), galten
+dabei als Klassen; jetzt zählt eine Reihe nur, wenn sie mindestens zwei Namen
+im Abstand eines Symbols hat (nur die letzte Reihe darf einen einzelnen Namen
+haben, unter dem ersten Namen der Reihe darüber). Die Klassen kommen jetzt
+Reihe für Reihe von links nach rechts, in der Reihenfolge des Spiels.
+
+**Forever, Charakter erstellen: zwei Klassen als ein Eintrag.** Auf einem
+Bildschirm 2880x1800 las die Texterkennung "Jägerin Magierin" als eine Zeile,
+mittig zwischen den beiden Symbolen; das Tool bot einen Eintrag dazwischen an.
+Eine Klassenzeile, die breiter ist als der Abstand zweier Symbole, wird jetzt in
+ihre Namen geteilt, jeder auf seiner Spalte. Der abgeschnittene Text "Hohe
+Auflösung für" des Kästchens für hochauflösende Modelle gilt nicht mehr als
+Klasse. Im Spiel geprüft (26.11.).
+
+**Forever, Regelsatz: auf einem kleinen Bildschirm keine Auswahl.** Kommt die
+Seite "Wählt Euren Gameplay-Regelsatz" vor der Charakterauswahl, kennt das Tool
+den Maßstab des Bildschirms noch nicht und rechnet mit 900 Einheiten Höhe; bei
+1024x768 sind es 754. Die Karten lagen dann außerhalb des Suchbereichs, und es
+gab nichts auszuwählen. Die Seite nimmt ihren Maßstab jetzt von ihrem Titel (er
+steht fest 340 Einheiten über der Mitte). Offline geprüft, am Client UNGETESTET.
+
+**Updates kommen ohne neuen Installer an.** Neben dem Paket liegt jetzt
+WoW-Login-Tool.version.txt mit der Versionsnummer. Der Sku-Installer (ab 5.8)
+und der WowVision-Installer lesen sie und aktualisieren das Tool, wenn dort eine
+neuere Version steht. Bisher stand die Nummer fest im Installer; ein neues Tool
+erreichte die Spieler erst mit einem neuen Installer.
+
 ## 4.2 (2026-11-18)
 
 **Forever: Pfeiltaste auf einem Bildschirm ohne Auswahl brach mit einer

@@ -494,7 +494,7 @@ namespace SkuInstaller
         {
             try
             {
-                string installerLog = Logger.SaveIfNeeded(force: true);
+                string installerLog = Logger.SaveRunLog();
                 if (string.IsNullOrEmpty(installerLog) || !File.Exists(installerLog))
                 {
                     notes.Add("installer log: nothing was written");
@@ -762,7 +762,7 @@ namespace SkuInstaller
             sb.AppendLine($"Captured:             {DateTime.Now:yyyy-MM-dd HH:mm:ss zzz}");
             sb.AppendLine($"Installer version:    {InstallerVersion()}");
             sb.AppendLine($"Latest Sku release:   {Config.MainVersion}");
-            sb.AppendLine($"Login tool version:   {Config.LoginToolVersion} (what this installer deploys)");
+            sb.AppendLine($"Login tool version:   {LoginToolInstaller.PublishedVersion ?? "unknown"} (newest in its release, read at start)");
             sb.AppendLine($"OS:                   {Environment.OSVersion}");
             sb.AppendLine($"CLR:                  {Environment.Version}");
             sb.AppendLine($"64-bit OS:            {Environment.Is64BitOperatingSystem}");

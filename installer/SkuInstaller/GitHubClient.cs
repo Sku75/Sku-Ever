@@ -48,6 +48,10 @@ namespace SkuInstaller
             _http = new HttpClient();
             _http.DefaultRequestHeaders.Add("User-Agent", "SkuInstaller");
             _http.Timeout = TimeSpan.FromMinutes(10); // companions are large
+            // Text answers (version files, release.json, the version list,
+            // WoWInterface) are small; cap what a buffered read may hold. Streamed
+            // downloads (ResponseHeadersRead) are not affected.
+            _http.MaxResponseContentBufferSize = 4 * 1024 * 1024;
         }
 
         /// <summary>
@@ -62,6 +66,7 @@ namespace SkuInstaller
             using (var github = new GitHubClient())
             {
                 string resolved = github.ResolveLatestMainVersionAsync().GetAwaiter().GetResult();
+                Config.MainVersionChecked = !string.IsNullOrEmpty(resolved);
                 if (string.IsNullOrEmpty(resolved))
                 {
                     Logger.Info($"Using built-in version pin {Config.MainVersion}.");
@@ -266,6 +271,67 @@ namespace SkuInstaller
                 }
             }
             Logger.Info($"Downloaded: {Path.GetFileName(destPath)}");
+        }
+
+        /// <summary>One part of a file fetched with an HTTP range request.</summary>
+        public class RangePart
+        {
+            public byte[] Data;
+            /// <summary>Length of the whole file, from the Content-Range header.</summary>
+            public long TotalLength;
+        }
+
+        internal const long MaxRangeBytes = 128L * 1024 * 1024;
+
+        /// <summary>
+        /// Fetches bytes <paramref name="from"/>..<paramref name="to"/> (inclusive)
+        /// of <paramref name="url"/>. Null unless the server answers 206 with
+        /// exactly the requested range (a server that ignores ranges sends 200 and
+        /// the whole file: then the caller downloads normally). Redirects
+        /// (GitHub's release downloads) are followed with the range kept. Always
+        /// an explicit start and end: GitHub's storage refuses "the last N bytes"
+        /// with 501 (measured 15.12.2026).
+        /// </summary>
+        public async Task<RangePart> DownloadRangeAsync(string url, long from, long to, CancellationToken cancel)
+        {
+            try
+            {
+                using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+                using (var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+                {
+                    cts.CancelAfter(TimeSpan.FromMinutes(10));   // ranges can be large on a slow line
+                    if (from < 0 || to < from) return null;
+                    req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(from, to);
+                    using (var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token))
+                    {
+                        var range = resp.Content.Headers.ContentRange;
+                        if (resp.StatusCode != HttpStatusCode.PartialContent || range == null ||
+                            !range.HasRange || !range.HasLength || range.From == null || range.To == null)
+                            return null;
+                        long total = range.Length.Value;
+                        long wantTo = Math.Min(to, total - 1);
+                        if (range.From.Value != from || range.To.Value != wantTo) return null;
+                        long count = wantTo - from + 1;
+                        if (count > MaxRangeBytes) return null;
+
+                        var data = new byte[count];
+                        using (var src = await resp.Content.ReadAsStreamAsync())
+                        {
+                            int done = 0, n;
+                            while (done < count && (n = await src.ReadAsync(data, done, (int)Math.Min(1 << 16, count - done), cts.Token)) > 0)
+                                done += n;
+                            if (done != count || src.ReadByte() != -1) return null;
+                        }
+                        return new RangePart { Data = data, TotalLength = total };
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                Logger.Info($"Range request failed ({ex.GetType().Name}).");
+                return null;
+            }
         }
 
         public void Dispose() => _http?.Dispose();

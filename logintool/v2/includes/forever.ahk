@@ -536,6 +536,13 @@ FvSenseTick() {
                     }
                 } else if (r is Map && r.Has("error")) {
                     Log("Forever: sense error " r["error"])
+                    gFv.targets := []
+                    gFv.index := 0
+                    gFv.s := ""
+                    gFv.lastHover := ""
+                    gFvAsync.refThumb := ""
+                    gFvAsync.wantOcr := true
+                    SenseStop()
                 }
             } catch as e {
                 Log("Forever: sense parse failed: " e.Message)
@@ -1163,6 +1170,55 @@ FvAddAllLines(s, list) {
         FvT(list, line["text"], FvCx(line), FvCy(line), "text")
 }
 
+; One OCR line of the class bar that may hold several names side by side.
+; A single name is narrower than one column pitch (the client cuts long ones
+; to "Hexenmei..."); a wider line with several words is split into as many
+; names as its width allows, each centred on its grid column. The grid is
+; centred on the screen (UpdateClassButtons centres every row), so a column
+; sits on a half-pitch step from W/2. Class names are one word in de/en/fr.
+FvSplitClassLine(line, pitch, W) {
+    words := StrSplit(Trim(RegExReplace(line["text"], "\s+", " ")), " ")
+    if (line["w"] <= 0.95 * pitch || words.Length < 2)
+        return [line]
+    n := Min(words.Length, 2 + Floor((line["w"] - 0.95 * pitch) / pitch))
+    texts := FvSplitWords(words, n)
+    parts := []
+    half := pitch / 2
+    c0 := FvCx(line) - (n - 1) / 2 * pitch
+    names := ""
+    loop n {
+        c := c0 + (A_Index - 1) * pitch
+        c := W / 2 + Round((c - W / 2) / half) * half
+        parts.Push(Map("text", texts[A_Index], "x", c - pitch * 0.4, "y", line["y"], "w", pitch * 0.8, "h", line["h"]))
+        names .= (names = "" ? "" : " | ") texts[A_Index] " @" Round(c)
+    }
+    Log("Forever: class line '" line["text"] "' split into " names)
+    return parts
+}
+
+; Words into n groups in order, by length (one word each when the counts match).
+FvSplitWords(words, n) {
+    if (words.Length = n)
+        return words
+    total := 0
+    for w in words
+        total += StrLen(w) + 1
+    out := [], cur := "", acc := 0
+    for i, w in words {
+        cur .= (cur = "" ? "" : " ") w
+        acc += StrLen(w) + 1
+        ; close a group at its share, while every later group still gets a
+        ; word; close it anyway when the words left are just enough
+        left := words.Length - i, need := n - 1 - out.Length
+        if (out.Length < n - 1 && left >= need && (acc >= total * (out.Length + 1) / n || left = need)) {
+            out.Push(cur)
+            cur := ""
+        }
+    }
+    out.Push(cur)
+    return out
+}
+
 FvBuild(s, screen) {
     t := []
     if !SenseOk(s)
@@ -1215,10 +1271,22 @@ FvBuild(s, screen) {
         ; Cards are 530 units tall, centred 30 units below the screen centre,
         ; title 69 units under the card top: the titles sit ~166 units above
         ; the centre. Hovering the title hovers the card.
-        yTitle := H / 2 - 166 * k
+        ; This page comes before the character screens, where k is measured,
+        ; so k may still be the 900-unit guess - 16 % off on a 1024x768
+        ; screen (754 units high there), more than the titles' tolerance. The
+        ; page title is anchored at CENTER +340 (SuperDistrict.xml), which
+        ; gives this page its own scale.
+        kr := k
+        pt := FvFind(s, "ruleset_title", true)
+        if (pt != "") {
+            kt := (H / 2 - FvCy(pt)) / 340
+            if (kt > 0.5 && kt < 5)
+                kr := kt
+        }
+        yTitle := H / 2 - 166 * kr
         for line in s["lines"] {
-            if (Abs(FvCy(line) - yTitle) < 30 * k && line["h"] < H * 0.04)
-                FvT(t, line["text"], FvCx(line), FvCy(line), "card", "", FvRulesetCardText(s, line, k))
+            if (Abs(FvCy(line) - yTitle) < 30 * kr && line["h"] < H * 0.04)
+                FvT(t, line["text"], FvCx(line), FvCy(line), "card", "", FvRulesetCardText(s, line, kr))
         }
         FvAddLine(s, t, "select")
         FvAddLine(s, t, "cancel")
@@ -1355,16 +1423,95 @@ FvBuild(s, screen) {
         skip := Map()
         for key in ["back", "customize", "preview", "hd_models"]
             skip[FvNorm(FvS(key))] := true
-        ; Class bar: up to two rows of icons at the bottom centre, names
-        ; under the icons (seen live: rows at 167 and 52 units above the
-        ; bottom edge).
+        ; Class bar: icons in a grid at the bottom centre, names under the
+        ; icons. UpdateClassButtons (Camelot/Blizzard_CharacterCreate.lua)
+        ; uses one row when the bar fits, else 2 rows, else 3 rows with
+        ; scaled-down icons (66 icon + 50 name = 116 units a row at scale 1).
+        ; Seen live: 2 rows at 167 and 52 units above the bottom edge; on a
+        ; 1024x768 screen 3 rows, the top one ~270 units up - the old
+        ; 220-unit band lost warrior, hunter and mage there. The band now
+        ; reaches 340 units, and the frame is at most 900 units wide.
+        cands := []
         for line in s["lines"] {
-            if (FvCy(line) < H - 220 * k || FvCx(line) < W * 0.25 || FvCx(line) > W * 0.75)
+            if (FvCy(line) < H - 340 * k || FvCx(line) < W * 0.25 || FvCx(line) > W * 0.75
+                    || Abs(FvCx(line) - W / 2) > 450 * k)
                 continue
             if (line["h"] > H * 0.04 || skip.Has(FvNorm(line["text"])))
                 continue
-            FvT(t, line["text"], FvCx(line), line["y"] - 36 * k, "class")
+            ; a button text cut by its line wrap ("Hohe Auflösung für" of the
+            ; HD models box): the same start rule as FvFindStart
+            got := FvNorm(line["text"]), cut := false
+            for want in skip
+                if (StrLen(got) >= 8 && SubStr(want, 1, StrLen(got)) = got)
+                    cut := true
+            if (cut)
+                continue
+            cands.Push(line)
         }
+        ; The race and faction text on the right reaches down into the band
+        ; on narrow screens (seen live at 1024x768: "gewesel", "auskenn").
+        ; Group the names into rows: a class row has two names or more, one
+        ; icon apart (66 units + spacing, scaled; never under 40). The grid
+        ; fills top left to bottom right, so only its last row can hold one
+        ; name, and that one sits under the first name of the row above.
+        FvSort(cands, (a, b) => FvCy(a) < FvCy(b))
+        rowsC := []
+        for line in cands {
+            if (rowsC.Length && Abs(FvCy(line) - FvCy(rowsC[rowsC.Length][1])) <= 10 * k)
+                rowsC[rowsC.Length].Push(line)
+            else
+                rowsC.Push([line])
+        }
+        for row in rowsC
+            FvSort(row, (a, b) => FvCx(a) < FvCx(b))
+        ; OCR can read two neighbouring names as one line (seen live at
+        ; 2880x1800: "Jägerin Magierin", centred between their icons). The
+        ; column pitch is the closest two names in a row (icon + spacing,
+        ; 86-96 units at scale 1, less when scaled); a line wider than that
+        ; is split into its names, each on its grid column.
+        pitch := 0
+        for row in rowsC
+            loop row.Length - 1 {
+                d := FvCx(row[A_Index + 1]) - FvCx(row[A_Index])
+                if (d >= 50 * k && d <= 110 * k && (pitch = 0 || d < pitch))
+                    pitch := d
+            }
+        if (pitch = 0)
+            pitch := 90 * k
+        for ri, row in rowsC {
+            split := []
+            for line in row
+                for part in FvSplitClassLine(line, pitch, W)
+                    split.Push(part)
+            rowsC[ri] := split
+        }
+        keep := []
+        for i, row in rowsC {
+            grid := true
+            loop row.Length - 1
+                if (FvCx(row[A_Index + 1]) - FvCx(row[A_Index]) < 40 * k)
+                    grid := false
+            if (!grid) {
+                for line in row
+                    Log("Forever: not a class name '" line["text"] "' @" Round(FvCx(line)) "," Round(FvCy(line)))
+                continue
+            }
+            if (row.Length >= 2 || rowsC.Length = 1) {
+                keep.Push(row)
+                continue
+            }
+            ; single name: only as the grid's last row, under the first
+            ; name of the class row above it
+            if (i = rowsC.Length && keep.Length
+                    && Abs(FvCx(row[1]) - FvCx(keep[keep.Length][1])) <= 20 * k)
+                keep.Push(row)
+            else
+                Log("Forever: not a class name '" row[1]["text"] "' @" Round(FvCx(row[1])) "," Round(FvCy(row[1])))
+        }
+        ; in the game's order: row by row, left to right
+        for row in keep
+            for line in row
+                FvT(t, line["text"], FvCx(line), line["y"] - 36 * k, "class")
         l := FvFind(s, "hd_models")
         if (l = "")
             l := FvFindStart(s, "hd_models")

@@ -150,9 +150,12 @@ namespace SkuInstaller
             if (IsDevSymlink)
                 return Loc.Format("target.devSymlink", installed);
 
-            return UpdateAvailable
-                ? Loc.Format("target.updateAvailable", installed, Config.MainVersion)
-                : Loc.Format("target.upToDate", installed);
+            if (UpdateAvailable)
+                return Loc.Format("target.updateAvailable", installed, Config.MainVersion);
+            // Compared only against the built-in version: do not call it up to date.
+            return Config.MainVersionChecked
+                ? Loc.Format("target.upToDate", installed)
+                : Loc.Format("target.unchecked", installed);
         }
 
         /// <summary>

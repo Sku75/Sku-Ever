@@ -91,6 +91,13 @@ namespace SkuInstaller
         public const string FallbackMainVersion = "0.26";
         public static string MainVersion { get; private set; } = FallbackMainVersion;
         public static string MainTag => "v" + MainVersion;
+
+        /// <summary>
+        /// True once the newest Sku release was read from GitHub this run. False
+        /// means the comparison ran against the built-in pin, so Sku and its packs
+        /// are "not checked" rather than "up to date".
+        /// </summary>
+        public static bool MainVersionChecked { get; set; }
         public static string MainAssetName => "Sku-Ever-" + MainVersion + ".zip";
 
         /// <summary>
@@ -122,16 +129,17 @@ namespace SkuInstaller
         // program folder next to the game, plus login-screen fiducial textures
         // copied into the client's Interface folder and a readable-font override.
         //
-        // The tool ships on a PERMANENT "rolling" release tag: each new build
-        // re-uploads WoW-Login-Tool.zip to the same 'login-tool' tag, so the
-        // download URL never changes and never goes stale (installer/release.ps1
-        // -PublishLoginTool). Because that tag is constant, upgrade detection can't
-        // key off it — LoginToolVersion is the freshness signal instead: bump it
-        // whenever a newer tool build is published, and LoginToolInstaller upgrades
-        // in place any user whose recorded marker predates it.
+        // The tool is maintained in Sku75/Sku-WoW-Addon-TBC and ships there on a
+        // PERMANENT "rolling" release tag: each new build re-uploads
+        // WoW-Login-Tool.zip to the same 'login-tool' tag, next to
+        // WoW-Login-Tool.version.txt holding its version number. The installer
+        // reads that file and upgrades any older install in place, so a new tool
+        // reaches players without a new installer (decision of 16.12.2026). The
+        // 'login-tool' release of Sku-Ever itself stays for installer 1.7.
+        public const string LoginToolRepo = "Sku75/Sku-WoW-Addon-TBC";
         public const string LoginToolTag = "login-tool";
-        public const string LoginToolVersion = "4.2";
         public const string LoginToolAsset = "WoW-Login-Tool.zip";
+        public const string LoginToolVersionAsset = "WoW-Login-Tool.version.txt";
         public const string LoginToolFolderName = "WoW Login Tool";
 
         /// <summary>Manifest filename written into the AddOns folder.</summary>

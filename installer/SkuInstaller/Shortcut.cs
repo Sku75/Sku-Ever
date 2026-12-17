@@ -34,6 +34,13 @@ namespace SkuInstaller
         /// <summary>Test hook for SkuSelfTest: a throwaway folder instead of %LOCALAPPDATA%.</summary>
         internal static string DirOverride;
 
+        /// <summary>
+        /// Test hook for SkuSelfTest: launcher shortcuts (the WoW Login Tool's) go to
+        /// &lt;override&gt;\Desktop and &lt;override&gt;\Programs instead of the real
+        /// desktop and Start menu, so a test never repoints the user's own shortcut.
+        /// </summary>
+        internal static string LauncherDirOverride;
+
         public static string PersistentDir => DirOverride ??
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                          UpdaterDirName);
@@ -181,11 +188,14 @@ namespace SkuInstaller
                                           string workingDir, string description,
                                           bool desktop, bool startMenu)
         {
+            string over = LauncherDirOverride;
             if (desktop)
-                TryCreateLauncher(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                TryCreateLauncher(over != null ? Path.Combine(over, "Desktop")
+                                               : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
                                   lnkName, target, arguments, workingDir, description);
             if (startMenu)
-                TryCreateLauncher(Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                TryCreateLauncher(over != null ? Path.Combine(over, "Programs")
+                                               : Environment.GetFolderPath(Environment.SpecialFolder.Programs),
                                   lnkName, target, arguments, workingDir, description);
         }
 

@@ -8,8 +8,17 @@ namespace SkuInstaller
 {
     internal static class Program
     {
+        /// <summary>Test switch: read the managed-addon version list from this file.</summary>
+        internal const string PinListSwitch = "--pin-list";
+
         [STAThread]
         private static void Main(string[] args)
+        {
+            try { Run(args); }
+            finally { Logger.SaveRunLog(); }
+        }
+
+        private static void Run(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -19,10 +28,34 @@ namespace SkuInstaller
             Logger.Info($"Admin: {IsAdmin()}, Lang: {Loc.Current}");
 
             // CLI: an explicit AddOns path can be passed as the first non-flag arg.
+            // "--pin-list <file>" reads the managed-addon version list from a
+            // local file instead of the repository (testing a new list before it
+            // is published); its checks stay exactly the same.
             string pathArg = null;
-            foreach (var a in args)
+            string pinListFile = null;
+            for (int i = 0; i < args.Length; i++)
+            {
+                string a = args[i];
+                if (string.Equals(a, PinListSwitch, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (i + 1 >= args.Length)
+                    {
+                        Logger.Warning($"{PinListSwitch} without a file — the online version list is used.");
+                        continue;
+                    }
+                    // Absolute, and written back into args: the hand-off to the
+                    // persistent copy forwards args but runs in another folder.
+                    try { pinListFile = Path.GetFullPath(args[i + 1].Trim('"')); }
+                    catch (Exception ex) { Logger.Warning($"{PinListSwitch}: unusable path ({ex.Message})."); }
+                    if (pinListFile != null) args[i + 1] = pinListFile;
+                    i++;
+                    continue;
+                }
                 if (!a.StartsWith("/") && !a.StartsWith("-"))
                     pathArg = a;
+            }
+            if (pinListFile != null)
+                Logger.Info($"Version list from test file: {pinListFile}");
 
             if (!IsAdmin())
             {
@@ -69,17 +102,35 @@ namespace SkuInstaller
 
             // Discover the newest main-addon release from the github.com "latest"
             // redirect so this exe keeps finding releases published after it was
-            // built. Must run before anything reads Config.MainVersion — which the
-            // opening screen does, to say whether an update exists. On failure the
-            // build-time pin stays in effect.
-            GitHubClient.ResolveAndAdoptLatestMainVersion();
+            // built. Must be done before anything reads Config.MainVersion — which
+            // the opening screen does, to say whether an update exists. On failure
+            // the build-time pin stays in effect. Runs alongside the managed-addon
+            // lookups below (they read nothing of Config's version), so a hanging
+            // network costs one wait, not two. Both share .NET's two connections
+            // to github.com, so on a very slow line an addon may come out
+            // "not checked" a little sooner; that leaves it as installed.
+            var mainVersion = System.Threading.Tasks.Task.Run(() => GitHubClient.ResolveAndAdoptLatestMainVersion());
 
-            // Resolve the managed third-party addons' newest releases too (Questie,
-            // DBM, BugSack, Pawn — the ones with GitHub releases), in parallel and
-            // time-boxed; anything unresolved stays on its baked-in pin. Runs before
-            // the opening screen so it can report their pending updates.
+            // The WoW Login Tool's newest version (a few bytes from its release), so
+            // the opening screen can name a new tool and the run need not ask again.
+            var loginTool = System.Threading.Tasks.Task.Run(() =>
+            {
+                using (var g = new GitHubClient())
+                    LoginToolInstaller.ResolvePublished(g, TimeSpan.FromSeconds(15));
+            });
+
+            // Resolve the managed third-party addons' newest versions too: GitHub
+            // releases (Questie, DBM, BugSack, Pawn), WoWInterface (GTFO) and the
+            // version list of the newest release (AtlasLoot, Details, BugGrabber), in
+            // parallel and time-boxed. Anything unresolved counts as unchecked and
+            // is left as installed. Runs before the opening screen so it can
+            // report their pending updates.
             using (var github = new GitHubClient())
-                ManagedAddons.ResolveAll(github, TimeSpan.FromSeconds(10));
+                ManagedAddons.ResolveAll(github, TimeSpan.FromSeconds(15), pinListFile);
+            try { mainVersion.Wait(); }
+            catch (AggregateException ex) { Logger.Warning($"Latest-release lookup failed: {ex.InnerException?.Message}"); }
+            try { loginTool.Wait(); }
+            catch (AggregateException ex) { Logger.Warning($"Login tool version lookup failed: {ex.InnerException?.Message}"); }
 
             var targets = InstallTarget.BuildAll();
             ApplyPathArgument(targets, pathArg);

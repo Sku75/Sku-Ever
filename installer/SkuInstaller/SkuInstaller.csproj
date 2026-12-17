@@ -118,7 +118,11 @@
          optional third target. Login tool 4.1.
          -->
     <!-- Sku-Ever installer 1.0 = Fork des SkuInstaller 5.6 nur fuer WoW Forever und das Repo Sku75/Sku-Ever. -->
-    <Version>1.7</Version>
+    <!-- 1.8 = ehrliche Abschlussmeldung je Addon (installiert, aktuell, nicht geprüft, fehlgeschlagen mit Grund),
+         Protokoll bei jedem Lauf, neue Ordner in Paketen zulassen (QuestieTrace), Datei je Client aus release.json
+         (DBM-Vanilla_Forever), kein Zurückstufen ohne geprüfte Version, GTFO über WoWInterface, AtlasLoot/Details/
+         BugGrabber über installer/shared/managed-addon-pins.json, Teil-Download nur geänderter Dateien (DeltaUpdate). -->
+    <Version>1.8</Version>
     <!-- File properties (Explorer "Details", and what antivirus reputation
          scoring reads). Left at the SDK defaults every field said just
          "SkuInstaller" and the copyright was blank, which is what throwaway

@@ -174,7 +174,7 @@
           "provider": "github",
           "project": "DeadlyBossMods/DBM-Vanilla",
           "assetContains": "DBM-Vanilla_SoD-",
-          "assetTemplate": "DBM-Vanilla_SoD-{tag}.zip",
+          "assetTemplate": "DBM-Vanilla_Forever-{tag}.zip",
           "clients": ["era", "forever"],
           "fallbackVersion": "r832",
           "fallbackUrl": "https://github.com/DeadlyBossMods/DBM-Vanilla/releases/download/r832/DBM-Vanilla_SoD-r832.zip",

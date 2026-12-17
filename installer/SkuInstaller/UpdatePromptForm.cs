@@ -152,6 +152,8 @@ namespace SkuInstaller
             // buttons, while the body still names that client and says why.
             bool anyClient = OneClickTargets.Count > 0;
             bool anyUpdate = _targets.Exists(t => t.UpdateAvailable);
+            var loginToolLines = LoginToolLines();
+            bool loginToolUpdate = loginToolLines.Count > 0;
 
             if (!anyClient)
                 _titleLabel.Text = Loc.Get("update.heading.noClient");
@@ -159,10 +161,14 @@ namespace SkuInstaller
                 _titleLabel.Text = Loc.Get("update.heading.notInstalled");
             else if (anyUpdate)
                 _titleLabel.Text = Loc.Get("update.heading.available");
+            else if (!Config.MainVersionChecked)
+                _titleLabel.Text = Loc.Get("update.heading.unchecked");
+            else if (loginToolUpdate)
+                _titleLabel.Text = Loc.Get("update.heading.loginTool");
             else
                 _titleLabel.Text = Loc.Get("update.heading.current");
 
-            _infoLabel.Text = ComposeBody(anyClient, anySku);
+            _infoLabel.Text = ComposeBody(anyClient, anySku, loginToolLines);
 
             // The primary action is Browse only when there is nothing to act on.
             _browseButton.Visible = !anyClient;
@@ -202,7 +208,7 @@ namespace SkuInstaller
         /// button label has room for two words, and "what will this actually do to
         /// my install" is the question the reports said people could not answer.
         /// </summary>
-        private string ComposeBody(bool anyClient, bool anySku)
+        private string ComposeBody(bool anyClient, bool anySku, List<string> loginToolLines)
         {
             var sb = new StringBuilder();
 
@@ -241,14 +247,22 @@ namespace SkuInstaller
             {
                 if (!ManagedAddons.AppliesTo(t)) continue;
                 ManagedAddons.PendingWork(t, prefs,
-                                          out var managedUpdates, out var managedInstalls);
+                                          out var managedUpdates, out var managedInstalls,
+                                          out var managedUnchecked);
                 if (managedUpdates.Count > 0)
                     sb.AppendLine(Loc.Format("update.managedUpdates",
                                              t.DisplayName, string.Join(", ", managedUpdates)));
                 if (managedInstalls.Count > 0)
                     sb.AppendLine(Loc.Format("update.managedInstalls",
                                              t.DisplayName, string.Join(", ", managedInstalls)));
+                if (managedUnchecked.Count > 0)
+                    sb.AppendLine(Loc.Format("update.managedUnchecked",
+                                             t.DisplayName, string.Join(", ", managedUnchecked)));
             }
+
+            // A newer WoW Login Tool in its release: "Update now" brings it along.
+            foreach (string line in loginToolLines)
+                sb.AppendLine(line);
 
             sb.AppendLine();
 
@@ -260,6 +274,28 @@ namespace SkuInstaller
             sb.AppendLine(Loc.Get("logs.explain"));
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// One line per installed WoW Login Tool that has a newer version in its
+        /// release — normally one, as every client under a WoW folder shares the
+        /// tool. Nothing when the newest version could not be read.
+        /// </summary>
+        private List<string> LoginToolLines()
+        {
+            var lines = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in OneClickTargets)
+            {
+                if (string.IsNullOrEmpty(t.AddOnsPath)) continue;
+                string dir;
+                try { dir = LoginToolInstaller.ResolveToolDir(t.AddOnsPath); } catch { continue; }
+                if (!seen.Add(dir)) continue;
+                if (LoginToolInstaller.PendingUpdate(t.AddOnsPath, out string installed, out string published))
+                    lines.Add(installed == null ? Loc.Format("update.loginToolNoPrev", published)
+                                                : Loc.Format("update.loginTool", published, installed));
+            }
+            return lines;
         }
 
         /// <summary>

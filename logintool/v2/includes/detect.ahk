@@ -139,7 +139,7 @@ DetectGameVersion() {
 ; safe because gDetectedPid is only advanced once we actually act on it.
 ApplyDetectedGametype() {
     global gGametypePin, gHasSetupGametype, gDetectedPid, gDetectedGametype, gBusy
-    if (gGametypePin || gBusy)
+    if gBusy
         return
     info := DetectGameVersion()
     if (info = "" || info.pid = gDetectedPid)
@@ -155,6 +155,17 @@ ApplyDetectedGametype() {
     global gLoadingAnnounced := false
     Log("Detect: pid " info.pid " flavor='" info.flavor "' version='" info.version "'"
         . " -> " (info.gametype = "" ? "UNSUPPORTED" : info.gametype) " [" info.exe "]")
+    if gGametypePin {
+        ; A pinned game type is never replaced, but everything above still has
+        ; to be known for the client that runs: the Forever speech history is
+        ; asked for by its pid, the speech folder and the texture check use its
+        ; folder, and "the game is starting" needs the time it appeared. A pin
+        ; used to return before all of it, so on Forever the history was never
+        ; asked for and every hover counted as a silent repeat.
+        Log("Detect: game type pinned to " gHasSetupGametype ", not switching")
+        SenseStart()
+        return
+    }
     if (info.gametype = "") {
         ; Identified, but we have no table for it. Say so - the alternative is
         ; running on the nearest section and misclicking for an hour.

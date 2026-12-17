@@ -230,9 +230,7 @@ namespace SkuInstaller
             catch (Exception ex)
             {
                 Logger.Error("Install run failed", ex);
-                string log = Logger.SaveIfNeeded();
-                summary = Loc.Format("dlg.error.text", ex.Message)
-                        + (log != null ? Loc.Format("dlg.error.logSuffix", log) : "");
+                summary = Loc.Format("dlg.error.text", ex.Message);
                 failed = true;
             }
             finally
@@ -242,6 +240,12 @@ namespace SkuInstaller
                 UseWaitCursor = false;
                 _closeButton.Enabled = true;
             }
+
+            // Every run leaves its log in the updater folder; a failure also
+            // puts a copy on the Desktop, and the summary says where.
+            string desktopLog = Logger.FinishRun(failed && !cancelled);
+            if (desktopLog != null && summary != null)
+                summary += Loc.Format("dlg.error.logSuffix", desktopLog);
 
             if (cancelled)
             {

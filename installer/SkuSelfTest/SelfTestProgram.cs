@@ -36,6 +36,50 @@ namespace SkuInstaller
                 return;
             }
 
+            if (args.Length > 0 && args[0] == "rangeprobe")
+            {
+                // One range request against a real release asset, printing what came back.
+                string u = $"https://github.com/{Config.RepoOwner}/{Config.RepoName}/releases/download/v0.81/Sku-Ever-0.81.zip";
+                using (var gh = new GitHubClient())
+                {
+                    var probe = gh.DownloadRangeAsync(u, 0, 0, CancellationToken.None).GetAwaiter().GetResult();
+                    var part = probe == null ? null : gh.DownloadRangeAsync(u, probe.TotalLength - ZipDirectory.TailLength,
+                                                                             probe.TotalLength - 1, CancellationToken.None).GetAwaiter().GetResult();
+                    Console.WriteLine(part == null ? "null: " + Logger.LastLine : $"{part.Data.Length} bytes of {part.TotalLength}");
+                    if (part != null)
+                    {
+                        var entries = ZipDirectory.Read(part.Data, part.TotalLength, (o, c) =>
+                            gh.DownloadRangeAsync(u, o, o + c - 1, CancellationToken.None).GetAwaiter().GetResult()?.Data);
+                        Console.WriteLine(entries == null ? "directory: null" : $"directory: {entries.Count} entries");
+                    }
+                }
+                return;
+            }
+
+            if (args.Length > 0 && args[0] == "deltalive")
+            {
+                RunDeltaLive(args.Length > 1 ? args[1] : "0.80", args.Length > 2 ? args[2] : "0.81");
+                return;
+            }
+
+            if (args.Length > 0 && args[0] == "deltachecks")
+            {
+                DeltaChecks.Run();
+                return;
+            }
+
+            if (args.Length > 0 && args[0] == "unitchecks")
+            {
+                UnitChecks.Run();
+                return;
+            }
+
+            if (args.Length > 0 && args[0] == "ltprobe")
+            {
+                RunLoginToolProbe();
+                return;
+            }
+
             if (args.Length > 0 && args[0] == "pathmemory")
             {
                 RunPathMemoryTest();
@@ -856,6 +900,72 @@ namespace SkuInstaller
         }
 
         /// <summary>
+        /// Live check of the WoW Login Tool's source ("ltprobe"): reads the real
+        /// version file of the TBC release and installs the real zip into a
+        /// throwaway WoW tree (WoW Forever, then Classic Era under the same base).
+        /// The launcher shortcut goes to a throwaway folder, never the real desktop.
+        /// </summary>
+        private static void RunLoginToolProbe()
+        {
+            int fails = 0;
+            void Check(string label, bool ok)
+            {
+                Console.WriteLine($"    [{(ok ? "PASS" : "FAIL")}] {label}");
+                if (!ok) fails++;
+            }
+
+            Loc.Init();
+            Loc.Set(Lang.De);
+            string root = Path.Combine(Path.GetTempPath(), "SkuLoginToolProbe");
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            string wow = Path.Combine(root, "World of Warcraft");
+            string forever = Path.Combine(wow, "_forever_", "Interface", "AddOns");
+            string era = Path.Combine(wow, "_classic_era_", "Interface", "AddOns");
+            Directory.CreateDirectory(forever);
+            Directory.CreateDirectory(era);
+            Shortcut.LauncherDirOverride = Path.Combine(root, "launcher");
+            try
+            {
+                using (var github = new GitHubClient())
+                {
+                    Console.WriteLine("=== version file of the TBC release ===");
+                    Console.WriteLine("    " + LoginToolInstaller.VersionUrl);
+                    LoginToolInstaller.ResolvePublished(github, TimeSpan.FromSeconds(15));
+                    string pub = LoginToolInstaller.PublishedVersion;
+                    Console.WriteLine($"    published: {pub ?? "(unknown)"}");
+                    Check("published version read, 4.4 or newer", pub != null && !LoginToolInstaller.IsNewer("4.4", pub));
+
+                    Console.WriteLine("=== install into WoW Forever ===");
+                    var r = LoginToolInstaller.Install(forever, github, m => Console.WriteLine("    " + m), false, Config.ForeverFlavor);
+                    string toolDir = LoginToolInstaller.ResolveToolDir(forever);
+                    Check("installed", r.Outcome == LoginToolOutcome.Installed);
+                    Check("tool names the published version", LoginToolInstaller.DeployedVersion(toolDir) == pub);
+                    Check("helper present", File.Exists(Path.Combine(toolDir, "helper", "SkuLoginSense.exe")));
+                    Check("shortcut only in the test folder",
+                          File.Exists(Path.Combine(Shortcut.LauncherDirOverride, "Desktop", "WoW Login Tool.lnk")));
+
+                    r = LoginToolInstaller.Install(forever, github, m => Console.WriteLine("    " + m), false, Config.ForeverFlavor);
+                    Check("second run: current", r.Outcome == LoginToolOutcome.Current);
+
+                    Console.WriteLine("=== Classic Era under the same WoW folder ===");
+                    r = LoginToolInstaller.Install(era, github, m => Console.WriteLine("    " + m), false, Config.EraFlavor);
+                    Check("textures copied for Classic Era", File.Exists(Path.Combine(
+                        Directory.GetParent(era).FullName, LoginToolInstaller.FiducialMarkerRelPath)));
+                    Check("renewing textures is not called an update", r.Outcome == LoginToolOutcome.Reinstalled);
+                    r = LoginToolInstaller.Install(era, github, m => Console.WriteLine("    " + m), false, Config.EraFlavor);
+                    Check("Classic Era second run: current", r.Outcome == LoginToolOutcome.Current);
+                }
+            }
+            finally
+            {
+                Shortcut.LauncherDirOverride = null;
+                try { Directory.Delete(root, true); } catch { }
+            }
+            Console.WriteLine(fails == 0 ? "LTPROBE: ALL PASS" : $"LTPROBE: {fails} FAILURE(S)");
+            if (fails > 0) Environment.ExitCode = 1;
+        }
+
+        /// <summary>
         /// Every managed third-party package of one client, end to end with the
         /// REAL downloads (needs network, a few hundred MB): live release
         /// resolution, download, hash/shape validation, install into a throwaway
@@ -889,19 +999,37 @@ namespace SkuInstaller
 
             var github = new GitHubClient();
             Console.WriteLine($"=== resolving live releases ({product}) ===");
-            ManagedAddons.ResolveAll(github, TimeSpan.FromSeconds(30));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            ManagedAddons.ResolveAll(github, TimeSpan.FromSeconds(30),
+                                     Environment.GetEnvironmentVariable("SKU_PIN_LIST"));
+            Console.WriteLine($"    resolution took {watch.Elapsed.TotalSeconds:0.0} s (installer allows 15 s)");
+            foreach (var l in Logger.Lines.Where(l => l.Contains("managed-addon-pins") || l.Contains("Version list")
+                                                       || l.Contains("version list")))
+                Console.WriteLine("    log: " + l);
+            if (Environment.GetEnvironmentVariable("SKU_PIN_LIST") == null)
+            {
+                // The list must be asked for at the newest Sku-Ever release, never at main.
+                var asked = Logger.Lines.Where(l => l.Contains("managed-addon-pins")).ToList();
+                bool fromTag = asked.Count > 0 && asked.All(l => l.Contains(
+                    $"raw.githubusercontent.com/{Config.RepoOwner}/{Config.RepoName}/refs/tags/v"));
+                Console.WriteLine($"    [{(fromTag ? "PASS" : "FAIL")}] version list asked at the newest release tag");
+                if (!fromTag) fails++;
+            }
             var manifest = InstallManifest.Load(addons);
 
             foreach (var entry in ManagedAddons.Entries)
             {
                 foreach (var p in ManagedAddons.PackagesFor(entry, product))
                 {
-                    var r = ManagedAddons.Resolved(p);
-                    Console.WriteLine($"    {p.Key,-26} {r.Version,-24} {(r.Sha256 == null ? "live" : "pin")}  {r.Url}");
+                    var r = ManagedAddons.Resolved(p, product);
+                    Console.WriteLine($"    {p.Key,-26} {r.Version,-24} {(r.Checked ? "checked" : "UNCHECKED")} {(r.Sha256 != null ? "sha256" : r.Md5 != null ? "md5" : "tls")}  {r.Url}");
                 }
-                bool ok = ManagedAddonInstaller.InstallEntryAsync(addons, product, entry, github, manifest,
+                var results = ManagedAddonInstaller.InstallEntryAsync(addons, product, entry, github, manifest,
                         pr => { if (pr.Phase != "download") Console.WriteLine("      " + pr.Message); }, force: false)
                     .GetAwaiter().GetResult();
+                foreach (var res in results)
+                    Console.WriteLine($"      -> {res.DisplayName}: {res.Outcome} {res.Version} {res.Reason} {string.Join(",", res.NewFolders)}");
+                bool ok = results.All(res => res.Outcome == PackageOutcome.Installed || res.Outcome == PackageOutcome.Current);
                 Check(entry.DisplayName + " installed", ok && ManagedAddons.EntryInstalled(addons, product, entry));
             }
             manifest.Save(addons);
@@ -942,6 +1070,69 @@ namespace SkuInstaller
             try { Directory.Delete(root, true); } catch { }
             Console.WriteLine();
             Console.WriteLine(fails == 0 ? "MANAGEDINSTALL: ALL PASS" : $"MANAGEDINSTALL: {fails} FAILURE(S)");
+            if (fails > 0) Environment.ExitCode = 1;
+        }
+
+        /// <summary>
+        /// Live check of the partial update against real releases: installs the
+        /// Sku zip of version <paramref name="from"/> into a throwaway folder,
+        /// updates it to <paramref name="to"/> by partial update, then runs the
+        /// partial update again: it must find nothing left to change, which proves
+        /// every file now matches the new release's table of contents.
+        /// Downloads the whole old zip (about 160 MB) once.
+        /// Usage: SkuSelfTest.exe deltalive [0.80] [0.81]
+        /// </summary>
+        private static void RunDeltaLive(string from, string to)
+        {
+            int fails = 0;
+            void Check(string label, bool ok)
+            {
+                Console.WriteLine($"    [{(ok ? "PASS" : "FAIL")}] {label}");
+                if (!ok) fails++;
+            }
+            Loc.Init();
+            string root = Path.Combine(Path.GetTempPath(), "SkuDeltaLive");
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            string addons = Path.Combine(root, "AddOns");
+            Directory.CreateDirectory(addons);
+            string url(string v) => $"https://github.com/{Config.RepoOwner}/{Config.RepoName}/releases/download/v{v}/Sku-Ever-{v}.zip";
+            try
+            {
+                using (var gh = new GitHubClient())
+                {
+                    Console.WriteLine($"=== full install of {from} ===");
+                    string zip = Path.Combine(root, "old.zip");
+                    gh.DownloadFileAsync(url(from), zip).GetAwaiter().GetResult();
+                    System.IO.Compression.ZipFile.ExtractToDirectory(zip, addons);
+                    long oldSize = new FileInfo(zip).Length;
+                    File.Delete(zip);
+                    Console.WriteLine($"    {oldSize / 1048576} MB, {Directory.GetFiles(Path.Combine(addons, "Sku"), "*", SearchOption.AllDirectories).Length} files");
+
+                    Console.WriteLine($"=== partial update to {to} ===");
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    var r = DeltaUpdate.TryApplyAsync(gh, url(to), Path.Combine(addons, "Sku"), "Sku", true, null,
+                                                      CancellationToken.None).GetAwaiter().GetResult();
+                    Console.WriteLine($"    {watch.Elapsed.TotalSeconds:0.0} s");
+                    foreach (var l in Logger.Lines.Where(l => l.Contains("Sku:"))) Console.WriteLine("      " + l);
+                    Check("partial update possible", r != null);
+                    if (r != null)
+                        Console.WriteLine($"    written {r.FilesChanged}, removed {r.FilesRemoved}, downloaded {r.BytesDownloaded} bytes, in use {r.Locked}");
+                    Check("far below the full zip", r != null && r.BytesDownloaded < oldSize / 10);
+
+                    Console.WriteLine("=== second pass ===");
+                    watch.Restart();
+                    var again = DeltaUpdate.TryApplyAsync(gh, url(to), Path.Combine(addons, "Sku"), "Sku", true, null,
+                                                          CancellationToken.None).GetAwaiter().GetResult();
+                    Console.WriteLine($"    {watch.Elapsed.TotalSeconds:0.0} s, downloaded {again?.BytesDownloaded} bytes");
+                    Check("every file matches the new release", again != null && again.FilesChanged == 0 && again.FilesRemoved == 0);
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(root, true); } catch { }
+            }
+            Console.WriteLine();
+            Console.WriteLine(fails == 0 ? "DELTALIVE: ALL PASS" : $"DELTALIVE: {fails} FAILURE(S)");
             if (fails > 0) Environment.ExitCode = 1;
         }
 

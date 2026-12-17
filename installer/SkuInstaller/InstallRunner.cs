@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 
 namespace SkuInstaller
@@ -59,6 +60,15 @@ namespace SkuInstaller
 
         /// <summary>Set when this client failed; the others still run.</summary>
         public Exception Error;
+
+        /// <summary>What actually happened to each addon of this client, filled by Execute.</summary>
+        public List<PackageResult> Results = new List<PackageResult>();
+
+        /// <summary>True once Execute went through this client to the end (not cancelled midway).</summary>
+        public bool Completed;
+
+        /// <summary>What happened to the WoW Login Tool for this client; null when it was not part of the run.</summary>
+        public LoginToolResult LoginTool;
     }
 
     /// <summary>
@@ -193,15 +203,18 @@ namespace SkuInstaller
                 if (r.Plan == null) continue;
                 foreach (var item in r.Plan.Items) if (item.FirstInstall) return true;
                 foreach (var m in r.Plan.ManagedItems) if (m.FirstInstall) return true;
+                // A folder a package brought along is just as new to the game.
+                foreach (var x in r.Results) if (x.NewFolders.Count > 0) return true;
             }
             return false;
         }
 
-        /// <summary>True when any client failed to plan or to install.</summary>
+        /// <summary>True when any client failed to plan or to install, or any of its addons failed.</summary>
         public static bool AnyFailed(List<TargetResult> results)
         {
             foreach (var r in results)
-                if (r.Error != null || r.Plan == null) return true;
+                if (r.Error != null || r.Plan == null || RunSummary.AnyPackageFailed(r.Results) ||
+                    r.LoginTool?.Outcome == LoginToolOutcome.Failed) return true;
             return false;
         }
 
@@ -239,24 +252,53 @@ namespace SkuInstaller
                         if (_cancel.IsCancellationRequested) { WasCancelled = true; break; }
 
                         SayScoped(Loc.Format("status.installingAddon", item.Spec.DisplayName), true);
-                        installer.InstallAddonAsync(item.Spec, item.Resolved, _options.Force, _cancel)
-                                 .GetAwaiter().GetResult();
+                        bool worked = installer.InstallAddonAsync(item.Spec, item.Resolved, _options.Force, _cancel)
+                                               .GetAwaiter().GetResult();
+                        var core = CoreResult(item, worked, installer.LastLocked);
+                        if (installer.LastDelta != null && core.Outcome == PackageOutcome.Installed)
+                            core.Detail = DeltaUpdate.Describe(installer.LastDelta);
+                        r.Results.Add(core);
                     }
 
                     if (WasCancelled) break;
+
+                    // Sku addons that needed nothing this run.
+                    foreach (var spec in r.Plan.CheckedSpecs)
+                        if (!r.Plan.Items.Exists(i => i.Spec == spec) &&
+                            Directory.Exists(Path.Combine(r.Target.AddOnsPath, spec.FolderName)))
+                            r.Results.Add(new PackageResult
+                            {
+                                DisplayName = spec.DisplayName, Key = spec.FolderName, Group = GroupOf(spec),
+                                Outcome = RunSummary.UnchangedOutcome(spec, Config.MainVersionChecked),
+                            });
 
                     foreach (var managed in r.Plan.ManagedItems)
                     {
                         if (_cancel.IsCancellationRequested) { WasCancelled = true; break; }
 
                         SayScoped(Loc.Format("status.installingAddon", managed.Entry.DisplayName), true);
-                        ManagedAddonInstaller.InstallEntryAsync(
+                        r.Results.AddRange(ManagedAddonInstaller.InstallEntryAsync(
                                 r.Target.AddOnsPath, r.Target.Product, managed.Entry, _github,
                                 manifest, OnProgress, _options.Force, _cancel)
-                            .GetAwaiter().GetResult();
+                            .GetAwaiter().GetResult());
+                        if (_cancel.IsCancellationRequested) { WasCancelled = true; break; }
                     }
 
                     if (WasCancelled) break;
+
+                    // Managed addons that needed nothing: current, or unchecked
+                    // when their newest version could not be determined.
+                    if (ManagedAddons.AppliesTo(r.Target))
+                    {
+                        var enabled = _options.EffectiveManaged();
+                        foreach (var entry in ManagedAddons.Entries)
+                        {
+                            if (!enabled.TryGetValue(entry.PrefKey, out bool on) || !on) continue;
+                            if (r.Plan.ManagedItems.Exists(m => m.Entry == entry)) continue;
+                            r.Results.AddRange(ManagedAddons.EntryStatus(
+                                r.Target.AddOnsPath, r.Target.Product, manifest, entry));
+                        }
+                    }
 
                     // The game writes its Config.wtf when it closes, so settings
                     // written while it runs would be lost: they wait for a run with
@@ -282,8 +324,8 @@ namespace SkuInstaller
                     if (_options.InstallLoginTool)
                     {
                         SayScoped(Loc.Format("status.loginTool", r.Target.DisplayName), true);
-                        LoginToolInstaller.Install(r.Target.AddOnsPath, _github,
-                                                   m => SayScoped(m), _options.Force, r.Target.Product);
+                        r.LoginTool = LoginToolInstaller.Install(r.Target.AddOnsPath, _github,
+                                                                 m => SayScoped(m), _options.Force, r.Target.Product);
                     }
 
                     manifest.Save(r.Target.AddOnsPath);
@@ -299,7 +341,8 @@ namespace SkuInstaller
                     // Close each client with an explicit verdict, so a multi-client
                     // run is audibly a sequence of finished steps rather than an
                     // undifferentiated stream that only resolves at the very end.
-                    Say(Loc.Format("status.clientOk", r.Target.DisplayName), true);
+                    r.Completed = true;
+                    Say(Loc.Format("status.client" + RunSummary.Verdict(r.Results, r.LoginTool), r.Target.DisplayName), true);
                 }
                 catch (OperationCanceledException)
                 {
@@ -390,7 +433,7 @@ namespace SkuInstaller
             int langIdx = Math.Max(0, _options.LanguagePackIndex);
             var work = new List<AddonSpec>(Config.CoreAddons) { Config.LanguagePacks[langIdx] };
 
-            var plan = new InstallPlan();
+            var plan = new InstallPlan { CheckedSpecs = work };
             foreach (var spec in work)
             {
                 AssetRef resolved = _github.ResolveAsset(spec);
@@ -480,75 +523,84 @@ namespace SkuInstaller
             foreach (var s in Config.LanguagePacks) yield return s;
         }
 
+        /// <summary>The Sku data packs that follow Sku's version are read as one line.</summary>
+        private static string GroupOf(AddonSpec spec) => spec.FollowsMain ? Loc.Get("group.skuData") : null;
+
+        /// <summary>The outcome of one Sku addon from the plan, as the summary reports it.</summary>
+        private static PackageResult CoreResult(PlanItem item, bool worked, int locked)
+        {
+            var result = new PackageResult
+            {
+                DisplayName = item.Spec.DisplayName,
+                Key = item.Spec.FolderName,
+                Group = GroupOf(item.Spec),
+                Version = (item.Resolved?.Tag ?? "").TrimStart('v', 'V'),
+                Outcome = worked ? PackageOutcome.Installed : PackageOutcome.Current,
+            };
+            if (locked > 0)
+            {
+                result.Outcome = PackageOutcome.Failed;
+                result.Reason = Loc.Format("reason.locked", locked);
+            }
+            return result;
+        }
+
         /// <summary>
-        /// The end-of-run summary: one section per client saying what it got, then
-        /// the single next step. Only lines that apply are included, so the message
-        /// stays short and truthful and a screen reader reads it top to bottom in
-        /// one pass.
+        /// The end-of-run summary: one section per client saying what actually
+        /// happened (failures first, then what could not be checked, then what
+        /// was installed), then the single next step. Only lines that apply are
+        /// included, so a screen reader reads it top to bottom in one pass.
         /// </summary>
         public string ComposeSummary(List<TargetResult> results)
         {
+            // Something actually changed in the game: an addon installed, or settings /
+            // TOC lines written by a client that ran to its end. The WoW Login Tool
+            // lives outside the game and is counted on its own.
+            bool changed = results.Any(r =>
+                r.Results.Any(x => x.Outcome == PackageOutcome.Installed) ||
+                (r.Completed && r.Plan != null &&
+                 ((r.Plan.SettingsNeedWriting && !GameWasRunning) || r.Plan.TocInterfaceNeedsSync)));
+            bool loginToolChanged = results.Any(r => RunSummary.LoginToolChanged(r.LoginTool));
             var blocks = new List<string>
             {
-                HasWork(results) ? Loc.Get("summary.headline.done")
-                                 : Loc.Get("summary.headline.upToDate"),
+                RunSummary.Headline(AnyFailed(results), WasCancelled, HasWork(results),
+                                    results.Any(r => RunSummary.AnyUnchecked(r.Results) ||
+                                                     r.LoginTool?.Outcome == LoginToolOutcome.Unchecked),
+                                    changed || loginToolChanged, loginToolChanged),
             };
 
             foreach (var r in results)
             {
-                // Outcome first, identifiers and version numbers after. Heard
-                // aloud, "Failed — Classic Era" tells you what you need to know in
-                // the first word; the old "Classic Era:" followed by a paragraph
-                // made you wait to the end to learn whether it had worked.
                 var lines = new List<string>();
 
-                if (r.Error != null)
+                if (r.Error != null || r.Plan == null)
                 {
-                    lines.Add(Loc.Format("summary.clientFailed", r.Target.DisplayName, r.Error.Message));
-                }
-                else if (r.Plan == null)
-                {
+                    // Outcome first, identifiers after: "Failed — Classic Era: …"
+                    // tells you what you need to know in the first word.
                     lines.Add(Loc.Format("summary.clientFailed", r.Target.DisplayName,
-                                         Loc.Get("summary.unknownError")));
+                                         r.Error?.Message ?? Loc.Get("summary.unknownError")));
+                    // Whatever did get done before the failure still counts.
+                    if (r.Results.Count > 0 || r.LoginTool != null)
+                        lines.AddRange(RunSummary.ClientLines(r.Target.DisplayName, r.Results, true, r.LoginTool).Skip(1));
                 }
                 else
                 {
-                    lines.Add(Loc.Format("summary.clientOk", r.Target.DisplayName));
-                    foreach (var item in r.Plan.Items)
-                    {
-                        string ver = (item.Resolved?.Tag ?? "").TrimStart('v', 'V');
-                        lines.Add(Loc.Format("summary.updated", item.Spec.DisplayName, ver));
-                    }
-                    foreach (var managed in r.Plan.ManagedItems)
-                    {
-                        var first = System.Linq.Enumerable.FirstOrDefault(
-                            ManagedAddons.PackagesFor(managed.Entry, r.Target.Product));
-                        string ver = first == null ? "" : (ManagedAddons.Resolved(first).Version ?? "");
-                        lines.Add(Loc.Format("summary.updated", managed.Entry.DisplayName,
-                                             ManagedAddons.DisplayVersion(ver)));
-                    }
-                    if (r.Plan.Items.Count == 0 && r.Plan.ManagedItems.Count == 0)
-                        lines.Add(Loc.Get("summary.addonsCurrent"));
-                    if (r.Plan.SettingsNeedWriting)
+                    lines.AddRange(RunSummary.ClientLines(r.Target.DisplayName, r.Results, r.Completed, r.LoginTool));
+                    if (r.Plan.SettingsNeedWriting && r.Completed)
                         lines.Add(Loc.Get(GameWasRunning ? "summary.settingsLater" : "summary.settings"));
-                    if (r.Plan.TocInterfaceNeedsSync && !string.IsNullOrEmpty(r.Plan.DesiredInterface))
+                    if (r.Plan.TocInterfaceNeedsSync && !string.IsNullOrEmpty(r.Plan.DesiredInterface) && r.Completed)
                         lines.Add(Loc.Format("summary.client", r.Plan.DesiredInterface));
-                    if (_options.InstallLoginTool && LoginToolInstaller.IsInstalled(r.Target.AddOnsPath))
-                        lines.Add(Loc.Get("summary.loginTool"));
                 }
 
                 blocks.Add(string.Join(Environment.NewLine, lines));
             }
 
-            if (HasWork(results))
-            {
-                if (!GameWasRunning)
-                    blocks.Add(Loc.Get("summary.battlenet"));
-                else if (AnyNewAddon(results))
-                    blocks.Add(Loc.Get("summary.restartNew"));
-                else
-                    blocks.Add(Loc.Get("summary.reload"));
-            }
+            // The next step only when something actually changed: a run that
+            // installed nothing (cancelled early, or every download failed) has
+            // nothing to start the game for.
+            string next = RunSummary.NextStepKey(changed, loginToolChanged, GameWasRunning, AnyNewAddon(results));
+            if (next != null)
+                blocks.Add(Loc.Get(next));
 
             return string.Join(Environment.NewLine + Environment.NewLine, blocks);
         }

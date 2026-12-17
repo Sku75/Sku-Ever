@@ -568,6 +568,38 @@ function SkuQuest:IsEventQuestInactive(aQuestID)
 	return false -- unsure, or the date range says active -> show
 end
 
+-- Brief QuestieDB.IsDoableVerbose answer for a quest: text, isUnavailable, state - or nil.
+-- Questie 12.20 changed the parameters:
+--   up to 12.18: (questId, debugPrint, returnText, returnBrief)  -> text, isUnavailable, state
+--   from 12.20:  (questId, returnText, returnBrief, withRequirements) -> ..., requirements
+-- The old-style call (id, false, true, true) means "no text" to the new version, which then
+-- returns "", false, AVAILABLE plus a requirements table. That fourth value never comes
+-- from the old version, so it identifies the new one; Sku remembers that until /reload and
+-- asks the new way. Never calls the old version with debugPrint set. Anything unexpected
+-- gives nil (callers then hide nothing and show no Questie phrase).
+SkuQuest._questieDoableStyle = nil
+function SkuQuest:QuestieDoableVerbose(aQDB, aQuestID)
+	if SkuQuest._questieDoableStyle == "new" then
+		local tOk, tText, tLabel, tState = pcall(aQDB.IsDoableVerbose, aQuestID, true, true)
+		if not tOk then
+			return nil
+		end
+		return tText, tLabel, tState
+	end
+	local tOk, tText, tLabel, tState, tRequirements = pcall(aQDB.IsDoableVerbose, aQuestID, false, true, true)
+	if not tOk then
+		return nil
+	end
+	if type(tRequirements) == "table" then
+		SkuQuest._questieDoableStyle = "new"
+		return SkuQuest:QuestieDoableVerbose(aQDB, aQuestID)
+	end
+	if tRequirements == nil and type(tText) == "string" and tText ~= "" then
+		return tText, tLabel, tState
+	end
+	return nil
+end
+
 -- "Questie says don't offer this here" gate. Returns true ONLY when Questie confidently
 -- reports the quest as unavailable for a TIME / AVAILABILITY reason:
 --   * an inactive world event (EVENT_INACTIVE),
@@ -606,8 +638,8 @@ function SkuQuest:IsQuestieUnavailable(aQuestID)
 	if not tQDB or not tQDB.IsDoableVerbose or not tQDB.DoableStates then
 		return false
 	end
-	local tOk, _tText, _tLabel, tState = pcall(tQDB.IsDoableVerbose, aQuestID, false, true, true)
-	if not tOk then
+	local _tText, _tLabel, tState = SkuQuest:QuestieDoableVerbose(tQDB, aQuestID)
+	if tState == nil then
 		return false
 	end
 	local tDS = tQDB.DoableStates
@@ -635,8 +667,8 @@ function SkuQuest:GetDoableStatusText(aQuestID)
 	if not tQDB or not tQDB.IsDoableVerbose then
 		return nil
 	end
-	local tOk, tText = pcall(tQDB.IsDoableVerbose, aQuestID, false, true, true)
-	if not tOk or not tText or tText == "" then
+	local tText = SkuQuest:QuestieDoableVerbose(tQDB, aQuestID)
+	if type(tText) ~= "string" or tText == "" then
 		return nil
 	end
 	return tText

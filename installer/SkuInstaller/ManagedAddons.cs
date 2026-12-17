@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -67,10 +68,21 @@ namespace SkuInstaller
         /// </summary>
         public string[] ObsoleteRoots;
 
+        /// <summary>
+        /// Top-level zip folders this installer never creates but keeps current
+        /// where the user already has them (QuestieTrace, Questie's opt-in data
+        /// collector: it opens a consent window Sku cannot read). Checked like
+        /// every other folder; never recorded as the package's own, never deleted.
+        /// </summary>
+        public string[] OptionalRoots;
+
         /// <summary>Pinned/fallback version label, download URL, and its SHA-256.</summary>
         public string PinVersion;
         public string PinUrl;
         public string PinSha256;
+
+        /// <summary>WoWInterface file id resolved through api.mmoui.com, or 0.</summary>
+        public int WowInterfaceId;
     }
 
     /// <summary>One checkbox on the components page: a named bundle of packages.</summary>
@@ -90,6 +102,8 @@ namespace SkuInstaller
         public string Version;   // recorded in the manifest; release tag for github packages
         public string Url;
         public string Sha256;    // null when the source is a live github release (TLS + canonical URL)
+        public string Md5;
+        public bool Checked;
     }
 
     /// <summary>
@@ -100,8 +114,10 @@ namespace SkuInstaller
     /// and serve every client from one download; the per-flavor exceptions carry
     /// a Products list. GitHub is used for every
     /// addon that publishes releases there; the CurseForge CDN pins remain only
-    /// for addons without GitHub releases (AtlasLoot, Details, GTFO, BugGrabber)
-    /// until we hold a CurseForge API key.
+    /// for addons without GitHub releases (AtlasLoot, Details, BugGrabber); their
+    /// newest files come from the version list of the newest Sku-Ever release
+    /// (installer/shared/managed-addon-pins.json, see ResolveAll). GTFO comes
+    /// from WoWInterface.
     /// </summary>
     public static class ManagedAddons
     {
@@ -121,6 +137,7 @@ namespace SkuInstaller
                         // QuestieDB. Until installer 5.5 the plain-tag pattern
                         // rejected those tags and kept every client on 11.37.1.
                         Key = "CurseQuestie", RequiredRoots = new[] { "Questie", "QuestieDB" },
+                        OptionalRoots = new[] { "QuestieTrace" },
                         GitHubRepo = "Questie/Questie", TagPrefix = "bundle/", AssetTemplate = "Questie-{name}.zip",
                         PinVersion = "bundle/v12.1.0+v1.0.6",
                         PinUrl = "https://github.com/Questie/Questie/releases/download/bundle%2Fv12.1.0%2Bv1.0.6/Questie-v12.1.0%2Bv1.0.6.zip",
@@ -265,7 +282,10 @@ namespace SkuInstaller
                         // WoW Forever's raids are the vanilla ones (its TOC lists 16001).
                         Key = "DBMRaidsVanilla", RequiredRoots = new[] { "DBM-Raids-Vanilla" }, RootPrefix = "DBM-",
                         Products = new[] { Config.EraFlavor, Config.ForeverFlavor },
-                        GitHubRepo = "DeadlyBossMods/DBM-Vanilla", AssetTemplate = "DBM-Vanilla_SoD-{tag}.zip",
+                        // r838 (2026-12-10) renamed the asset from DBM-Vanilla_SoD-{tag}.zip
+                        // to DBM-Vanilla_Forever-{tag}.zip. The release's release.json
+                        // names the file per client; the template is the fallback.
+                        GitHubRepo = "DeadlyBossMods/DBM-Vanilla", AssetTemplate = "DBM-Vanilla_Forever-{tag}.zip",
                         PinVersion = "r832",
                         PinUrl = "https://github.com/DeadlyBossMods/DBM-Vanilla/releases/download/r832/DBM-Vanilla_SoD-r832.zip",
                         PinSha256 = "1c02e96a45de723dce1c56c2f9428f767447496434d81dc191d2e8e9a63ed61d",
@@ -290,7 +310,12 @@ namespace SkuInstaller
                     {
                         Key = "CurseGTFO", RequiredRoots = new[] { "GTFO" },
                         // 6.11+ ships GTFO_Camelot.toc; older pins would load the
-                        // retail GTFO_Mainline.toc on WoW Forever.
+                        // retail GTFO_Mainline.toc on WoW Forever. The newest file
+                        // comes from WoWInterface (project 17996, same author),
+                        // which publishes it with an MD5 and needs no API key; the
+                        // pin below is only installed when GTFO is missing and
+                        // WoWInterface cannot be reached.
+                        WowInterfaceId = 17996,
                         PinVersion = "6.12.1",
                         PinUrl = "https://edge.forgecdn.net/files/9187/115/GTFO-6.12.1.zip",
                         PinSha256 = "a2dd43bd4c61cc19ba5fb8efbf5953380f9905d3e2cc0a97260eccf5e63ec5d2",
@@ -324,64 +349,277 @@ namespace SkuInstaller
 
         // ── Resolution ─────────────────────────────────────────────────────────
 
-        private static readonly Dictionary<string, ResolvedManagedPackage> _resolved =
+        /// <summary>What this run learned about one package's newest version.</summary>
+        private class PackageState
+        {
+            public string Tag;               // github: newest release tag
+            // github: file per release.json flavor, read once when the release.json arrives
+            public Dictionary<string, string> ReleaseFiles = new Dictionary<string, string>();
+            public WowInterfaceFile WowFile; // WoWInterface: current file
+        }
+
+        private static readonly object _lock = new object();
+        private static readonly Dictionary<string, PackageState> _state =
+            new Dictionary<string, PackageState>(StringComparer.OrdinalIgnoreCase);
+        private static Dictionary<string, PinEntry> _pins = new Dictionary<string, PinEntry>();
+        private static readonly Dictionary<string, ResolvedManagedPackage> _testOverrides =
             new Dictionary<string, ResolvedManagedPackage>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Bumped by every resolution pass; late answers of an older pass are dropped.</summary>
+        private static int _generation;
+        private static bool _accepting;
+
         /// <summary>
-        /// Resolve every github-tracked package to its current release, in
-        /// parallel, bounded by <paramref name="timeout"/>. Whatever does not
-        /// resolve in time stays on its pin — same graceful degradation as the
-        /// main addon's version redirect. Called once at startup.
+        /// The version list as of the newest Sku-Ever release: only published,
+        /// tested lists reach the players, never something merely pushed to main.
+        /// Null unless <paramref name="tag"/> is a plain release tag like "v0.83"
+        /// (it comes from github.com and becomes part of the address).
         /// </summary>
-        public static void ResolveAll(GitHubClient github, TimeSpan timeout)
+        internal static string PinListUrlFor(string tag) =>
+            tag != null && Regex.IsMatch(tag, @"\Av[0-9]+(\.[0-9]+)+\z")
+                ? $"https://raw.githubusercontent.com/{Config.RepoOwner}/{Config.RepoName}/refs/tags/{tag}/installer/shared/managed-addon-pins.json"
+                : null;
+
+        /// <summary>
+        /// Reads the version list of the newest release: <paramref name="latestTag"/>
+        /// names it, <paramref name="download"/> fetches the text. Null when either
+        /// step fails; the CurseForge addons then stay unchecked.
+        /// </summary>
+        internal static async Task<string> LoadPinListTextAsync(Func<Task<string>> latestTag,
+                                                                Func<string, Task<string>> download)
         {
-            foreach (var entry in Entries)
-                foreach (var pkg in entry.Packages)
-                    _resolved[pkg.Key] = new ResolvedManagedPackage
-                    {
-                        Package = pkg, Version = pkg.PinVersion, Url = pkg.PinUrl, Sha256 = pkg.PinSha256,
-                    };
+            string tag = await latestTag();
+            string url = PinListUrlFor(tag);
+            if (url == null)
+            {
+                Logger.Warning($"No usable newest release for the version list (tag '{ManagedSources.Clip(tag)}').");
+                return null;
+            }
+            Logger.Info($"Version list from {url}");
+            return await download(url);
+        }
+
+        /// <summary>
+        /// Finds every package's newest version, in parallel, bounded by
+        /// <paramref name="timeout"/>:
+        ///   * github packages: /releases/latest redirect, then that release's
+        ///     release.json (picks the file per client);
+        ///   * WoWInterface packages (GTFO): api.mmoui.com file details;
+        ///   * CurseForge-only packages: the version list of the newest Sku-Ever
+        ///     release, or <paramref name="pinListFile"/> (test switch).
+        /// Whatever does not answer in time stays unchecked: its built-in pin is
+        /// only used to install a missing addon, never to replace an installed
+        /// one. Answers arriving after the deadline are ignored, so planning and
+        /// installing see the same picture. Called once at startup.
+        /// </summary>
+        public static void ResolveAll(GitHubClient github, TimeSpan timeout, string pinListFile = null)
+        {
+            int gen;
+            lock (_lock)
+            {
+                ResetResolutionLocked();
+                gen = ++_generation;
+                _accepting = true;
+            }
+
+            void Accept(Action apply)
+            {
+                lock (_lock) { if (_accepting && gen == _generation) apply(); }
+            }
 
             var tasks = new List<Task>();
-            foreach (var entry in Entries)
+            foreach (var pkg in Entries.SelectMany(e => e.Packages))
             {
-                foreach (var pkg in entry.Packages)
+                var p = pkg;
+                if (!string.IsNullOrEmpty(p.GitHubRepo))
                 {
-                    if (string.IsNullOrEmpty(pkg.GitHubRepo)) continue;
-                    var p = pkg;
                     tasks.Add(Task.Run(async () =>
                     {
                         string tag = await github.ResolveLatestTagAsync(p.GitHubRepo, p.TagPrefix);
                         if (string.IsNullOrEmpty(tag)) return;
-                        string name = p.TagPrefix != null && tag.StartsWith(p.TagPrefix, StringComparison.Ordinal)
-                            ? tag.Substring(p.TagPrefix.Length) : tag;
-                        string asset = p.AssetTemplate.Replace("{tag}", tag).Replace("{name}", name);
-                        var r = new ResolvedManagedPackage
+                        // The tag counts at once (file from the name template); a
+                        // release.json that arrives in time then picks the file per client.
+                        Accept(() =>
                         {
-                            Package = p, Version = tag, Sha256 = null,
-                            Url = $"https://github.com/{p.GitHubRepo}/releases/download/" +
-                                  $"{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(asset)}",
-                        };
-                        lock (_resolved) _resolved[p.Key] = r;
-                        Logger.Info($"{p.Key}: latest release {tag} on {p.GitHubRepo}.");
+                            ApplyGitHubTag(p, tag, null);
+                            Logger.Info($"{p.Key}: latest release {tag} on {p.GitHubRepo}.");
+                        });
+                        string json = await github.DownloadTextAsync(ReleaseJsonUrl(p, tag), TimeSpan.FromSeconds(10));
+                        if (json != null)
+                            Accept(() =>
+                            {
+                                ApplyGitHubTag(p, tag, json);
+                                Logger.Info($"{p.Key}: release.json read.");
+                            });
+                    }));
+                }
+                else if (p.WowInterfaceId != 0)
+                {
+                    tasks.Add(Task.Run(async () =>
+                    {
+                        string json = await github.DownloadTextAsync(
+                            $"https://api.mmoui.com/v4/game/WOW/filedetails/{p.WowInterfaceId}.json",
+                            TimeSpan.FromSeconds(10));
+                        var file = ManagedSources.ParseWowInterfaceDetails(json, p.WowInterfaceId);
+                        if (file == null) { Logger.Warning($"{p.Key}: no usable WoWInterface answer."); return; }
+                        Accept(() =>
+                        {
+                            ApplyWowInterface(p, file);
+                            Logger.Info($"{p.Key}: WoWInterface has {file.Version}.");
+                        });
                     }));
                 }
             }
 
+            tasks.Add(Task.Run(async () =>
+            {
+                string text = pinListFile != null
+                    ? ManagedSources.ReadPinListFile(pinListFile)
+                    : await LoadPinListTextAsync(
+                        () => github.ResolveLatestTagAsync($"{Config.RepoOwner}/{Config.RepoName}"),
+                        url => github.DownloadTextAsync(url, TimeSpan.FromSeconds(10)));
+                var list = ManagedSources.ParsePinList(text);
+                Accept(() =>
+                {
+                    ApplyPinList(list);
+                    Logger.Info(list == null
+                        ? "Version list unavailable; CurseForge addons stay unchecked."
+                        : $"Version list: {list.Count} entr{(list.Count == 1 ? "y" : "ies")}" +
+                          (pinListFile != null ? $" (test file {pinListFile})." : "."));
+                });
+            }));
+
             try { Task.WaitAll(tasks.ToArray(), timeout); }
             catch (Exception ex) { Logger.Warning($"Managed addon resolution: {ex.Message}"); }
+            lock (_lock) _accepting = false;
         }
 
-        public static ResolvedManagedPackage Resolved(ManagedPackage pkg)
+        /// <summary>Forgets everything resolved: every package unchecked, on its built-in pin.</summary>
+        public static void ResetResolution()
         {
-            lock (_resolved)
-            {
-                return _resolved.TryGetValue(pkg.Key, out var r) ? r : new ResolvedManagedPackage
+            lock (_lock) ResetResolutionLocked();
+        }
+
+        private static void ResetResolutionLocked()
+        {
+            _state.Clear();
+            _pins = new Dictionary<string, PinEntry>();
+            _testOverrides.Clear();
+        }
+
+        private static PackageState StateOf(ManagedPackage pkg)
+        {
+            if (!_state.TryGetValue(pkg.Key, out var s)) _state[pkg.Key] = s = new PackageState();
+            return s;
+        }
+
+        internal static string ReleaseJsonUrl(ManagedPackage pkg, string tag) =>
+            $"https://github.com/{pkg.GitHubRepo}/releases/download/{Uri.EscapeDataString(tag)}/release.json";
+
+        /// <summary>Records a github package's newest tag and its release.json (may be null).</summary>
+        public static void ApplyGitHubTag(ManagedPackage pkg, string tag, string releaseJson)
+        {
+            var files = new Dictionary<string, string>();
+            if (releaseJson != null)
+                foreach (var product in new[] { Config.ForeverFlavor, Config.EraFlavor, Config.AnniversaryFlavor })
                 {
-                    Package = pkg, Version = pkg.PinVersion, Url = pkg.PinUrl, Sha256 = pkg.PinSha256,
-                };
+                    string flavor = ManagedSources.ReleaseJsonFlavor(product);
+                    string file = ManagedSources.PickReleaseFile(releaseJson, flavor);
+                    if (file != null) files[flavor] = file;
+                }
+            lock (_lock)
+            {
+                var s = StateOf(pkg);
+                s.Tag = tag;
+                s.ReleaseFiles = files;
             }
         }
+
+        public static void ApplyWowInterface(ManagedPackage pkg, WowInterfaceFile file)
+        {
+            lock (_lock) StateOf(pkg).WowFile = file;
+        }
+
+        /// <summary>
+        /// Adopts the version list. Null means it could not be used: the
+        /// CurseForge packages then stay unchecked. A package counts as checked
+        /// only for a client the list has an entry for; any other client keeps
+        /// its built-in pin, unchecked (installed only where it is missing).
+        /// </summary>
+        public static void ApplyPinList(List<PinEntry> list)
+        {
+            lock (_lock)
+            {
+                _pins = new Dictionary<string, PinEntry>();
+                foreach (var e in list ?? new List<PinEntry>())
+                    _pins[e.Key + "|" + e.Product] = e;
+            }
+        }
+
+        /// <summary>SkuSelfTest: a fixed resolution for one package (e.g. a loopback URL).</summary>
+        internal static void OverrideForTest(ManagedPackage pkg, ResolvedManagedPackage r)
+        {
+            lock (_lock) _testOverrides[pkg.Key] = r;
+        }
+
+        /// <summary>Where one package comes from for one client this run, and whether that was checked.</summary>
+        public static ResolvedManagedPackage Resolved(ManagedPackage pkg, string product)
+        {
+            lock (_lock)
+            {
+                if (_testOverrides.TryGetValue(pkg.Key, out var o)) return o;
+
+                var pin = new ResolvedManagedPackage
+                {
+                    Package = pkg, Version = pkg.PinVersion, Url = pkg.PinUrl, Sha256 = pkg.PinSha256, Checked = false,
+                };
+                _state.TryGetValue(pkg.Key, out var s);
+
+                if (!string.IsNullOrEmpty(pkg.GitHubRepo))
+                {
+                    if (s?.Tag == null) return pin;
+                    string flavor = ManagedSources.ReleaseJsonFlavor(product) ?? "";
+                    string asset = s.ReleaseFiles.TryGetValue(flavor, out var named) ? named : TemplateAsset(pkg, s.Tag);
+                    return new ResolvedManagedPackage
+                    {
+                        Package = pkg, Version = s.Tag, Sha256 = null, Checked = true,
+                        Url = $"https://github.com/{pkg.GitHubRepo}/releases/download/" +
+                              $"{Uri.EscapeDataString(s.Tag)}/{Uri.EscapeDataString(asset)}",
+                    };
+                }
+
+                if (pkg.WowInterfaceId != 0)
+                {
+                    if (s?.WowFile == null) return pin;
+                    return new ResolvedManagedPackage
+                    {
+                        Package = pkg, Version = s.WowFile.Version, Url = s.WowFile.Url, Md5 = s.WowFile.Md5, Checked = true,
+                    };
+                }
+
+                if (_pins.TryGetValue(pkg.Key + "|" + product, out var e))
+                    return new ResolvedManagedPackage
+                    {
+                        Package = pkg, Version = e.Version, Url = e.Url, Sha256 = e.Sha256, Checked = true,
+                    };
+                return pin;
+            }
+        }
+
+        private static string TemplateAsset(ManagedPackage pkg, string tag)
+        {
+            string name = pkg.TagPrefix != null && tag.StartsWith(pkg.TagPrefix, StringComparison.Ordinal)
+                ? tag.Substring(pkg.TagPrefix.Length) : tag;
+            return pkg.AssetTemplate.Replace("{tag}", tag).Replace("{name}", name);
+        }
+
+        /// <summary>
+        /// The name a package goes by in messages: the entry's name, plus the
+        /// package's main folder when the entry has several packages for this
+        /// client ("Deadly Boss Mods (DBM-Raids-Vanilla)").
+        /// </summary>
+        public static string PackageLabel(ManagedEntry entry, ManagedPackage pkg, string product) =>
+            PackagesFor(entry, product).Count() > 1 ? $"{entry.DisplayName} ({pkg.RequiredRoots[0]})" : entry.DisplayName;
 
         // ── State queries ──────────────────────────────────────────────────────
 
@@ -414,25 +652,62 @@ namespace SkuInstaller
                 r => Directory.Exists(Path.Combine(addonsFolder, r))));
 
         /// <summary>
-        /// True when the entry needs a download for this client this run: an
-        /// applicable package's recorded version differs from the resolved one, or
-        /// a required folder is missing.
+        /// True when the newest version of a package that is (even partly)
+        /// installed could not be determined: it is then left exactly as it is.
+        /// The built-in pin only installs where the addon is missing entirely.
+        /// </summary>
+        internal static bool KeepUnchecked(string addonsFolder, ManagedPackage pkg, ResolvedManagedPackage resolved) =>
+            !resolved.Checked && pkg.RequiredRoots.Any(r => Directory.Exists(Path.Combine(addonsFolder, r)));
+
+        internal static bool RootsPresent(string addonsFolder, ManagedPackage pkg) =>
+            pkg.RequiredRoots.All(r => Directory.Exists(Path.Combine(addonsFolder, r)));
+
+        /// <summary>
+        /// True when the entry needs a download for this client this run: a
+        /// required folder is missing, or a checked package's recorded version
+        /// differs from its newest one, or an obsolete folder is still there. A
+        /// package whose newest version is unknown is never replaced (no
+        /// downgrade to the built-in pin); it only installs when it is missing.
         /// </summary>
         public static bool EntryNeedsWork(string addonsFolder, string product,
                                           InstallManifest manifest, ManagedEntry entry)
         {
             foreach (var pkg in PackagesFor(entry, product))
             {
-                var resolved = Resolved(pkg);
+                var resolved = Resolved(pkg, product);
+                if (KeepUnchecked(addonsFolder, pkg, resolved)) continue;
                 string current = manifest.GetTag(pkg.Key);
                 if (!string.Equals(current, resolved.Version, StringComparison.OrdinalIgnoreCase))
                     return true;
-                if (pkg.RequiredRoots.Any(r => !Directory.Exists(Path.Combine(addonsFolder, r))))
+                if (!RootsPresent(addonsFolder, pkg))
                     return true;
                 if (ObsoleteRootsPresent(addonsFolder, pkg).Any())
                     return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Results for an entry that needed no work this run: each package is
+        /// either current or, when its newest version could not be determined,
+        /// unchecked — never "current" without having been checked.
+        /// </summary>
+        public static List<PackageResult> EntryStatus(string addonsFolder, string product,
+                                                      InstallManifest manifest, ManagedEntry entry)
+        {
+            var results = new List<PackageResult>();
+            foreach (var pkg in PackagesFor(entry, product))
+            {
+                var resolved = Resolved(pkg, product);
+                results.Add(new PackageResult
+                {
+                    DisplayName = PackageLabel(entry, pkg, product),
+                    Key = pkg.Key,
+                    Outcome = KeepUnchecked(addonsFolder, pkg, resolved) ? PackageOutcome.Unchecked : PackageOutcome.Current,
+                    Version = DisplayVersion(manifest.GetTag(pkg.Key) ?? ""),
+                });
+            }
+            return results;
         }
 
         /// <summary>The package's obsolete folders that exist and are real folders (not symlinks).</summary>
@@ -441,23 +716,35 @@ namespace SkuInstaller
                 Directory.Exists(Path.Combine(addonsFolder, r)) && !AddonInstaller.IsSymlinked(addonsFolder, r));
 
         /// <summary>
-        /// Display names for the opening screen: (updates, freshInstalls) among the
-        /// enabled entries of one managed client.
+        /// Display names for the opening screen among the enabled entries of one
+        /// managed client: updates and fresh installs that "Update now" will do,
+        /// and installed entries whose newest version could not be checked (so
+        /// the screen never promises an update it cannot deliver, nor calls them
+        /// current).
         /// </summary>
         public static void PendingWork(InstallTarget target, IDictionary<string, bool> enabled,
-                                       out List<string> updates, out List<string> freshInstalls)
+                                       out List<string> updates, out List<string> freshInstalls,
+                                       out List<string> uncheckedNames)
         {
             updates = new List<string>();
             freshInstalls = new List<string>();
+            uncheckedNames = new List<string>();
             if (!AppliesTo(target)) return;
 
             var manifest = InstallManifest.Load(target.AddOnsPath);
             foreach (var entry in Entries)
             {
                 if (!enabled.TryGetValue(entry.PrefKey, out bool on) || !on) continue;
-                if (!EntryNeedsWork(target.AddOnsPath, target.Product, manifest, entry)) continue;
-                if (EntryInstalled(target.AddOnsPath, target.Product, entry)) updates.Add(entry.DisplayName);
-                else freshInstalls.Add(entry.DisplayName);
+                if (EntryNeedsWork(target.AddOnsPath, target.Product, manifest, entry))
+                {
+                    if (EntryInstalled(target.AddOnsPath, target.Product, entry)) updates.Add(entry.DisplayName);
+                    else freshInstalls.Add(entry.DisplayName);
+                }
+                else if (EntryStatus(target.AddOnsPath, target.Product, manifest, entry)
+                         .Any(r => r.Outcome == PackageOutcome.Unchecked))
+                {
+                    uncheckedNames.Add(entry.DisplayName);
+                }
             }
         }
     }
@@ -514,62 +801,101 @@ namespace SkuInstaller
     }
 
     /// <summary>
-    /// Downloads and installs one managed package: SHA-256 check for pinned
-    /// sources, zip-content validation (only expected/prefixed top-level folders,
-    /// each carrying a TOC), then the same crash-safe folder swap the Sku addons
-    /// get. The manifest records the installed version per package key.
+    /// Downloads and installs one managed package: SHA-256 or MD5 check where
+    /// the source publishes one, zip-content validation (listed folders, the
+    /// package's prefix, or a new folder that passes
+    /// <see cref="ManagedSources.ClassifyRoot"/>; every folder must carry a TOC),
+    /// then the same crash-safe folder swap the Sku addons get. The manifest
+    /// records the installed version per package key. Every package ends in a
+    /// <see cref="PackageResult"/>, so the summary reports what happened rather
+    /// than what was planned.
     /// </summary>
     public static class ManagedAddonInstaller
     {
-        private static string TempRoot => Path.Combine(Path.GetTempPath(), "SkuInstaller");
+        private static string TempRoot => AddonInstaller.TempRoot;
+
+        /// <summary>Manifest key suffix listing a package's extra folders ("CurseQuestie/roots").</summary>
+        private const string RootsSuffix = "/roots";
 
         /// <summary>
-        /// Installs every package of one entry that applies to the given client.
-        /// Returns true when all packages ended installed and current; false when
-        /// any failed (logged, the rest still tried — one broken CDN pin must not
-        /// cost the other addons).
+        /// Installs every package of one entry that applies to the given client
+        /// and returns one result per package. A failure is recorded and the
+        /// remaining packages are still tried — one broken source must not cost
+        /// the other addons.
         /// </summary>
-        public static async Task<bool> InstallEntryAsync(
+        public static async Task<List<PackageResult>> InstallEntryAsync(
             string addonsFolder, string product, ManagedEntry entry, GitHubClient github,
             InstallManifest manifest, Action<InstallProgress> report, bool force,
             CancellationToken cancel = default(CancellationToken))
         {
-            bool ok = true;
+            var results = new List<PackageResult>();
             foreach (var pkg in ManagedAddons.PackagesFor(entry, product))
             {
-                cancel.ThrowIfCancellationRequested();
+                if (cancel.IsCancellationRequested) break;
+                string label = ManagedAddons.PackageLabel(entry, pkg, product);
                 try
                 {
-                    if (!await InstallPackageAsync(addonsFolder, entry, pkg, github, manifest, report, force, cancel))
-                        ok = false;
+                    results.Add(await InstallPackageAsync(addonsFolder, product, pkg, label, github, manifest,
+                                                          report, force, cancel));
                 }
-                catch (OperationCanceledException) { throw; }
+                catch (OperationCanceledException)
+                {
+                    // Stop here but keep what the earlier packages did: the caller
+                    // sees the cancel and must still report those packages.
+                    break;
+                }
                 catch (Exception ex)
                 {
-                    ok = false;
                     Logger.Error($"{pkg.Key}: install failed", ex);
-                    report(new InstallProgress { Addon = entry.DisplayName, Phase = "skip",
-                        Percent = -1, Message = $"{entry.DisplayName}: {ex.Message}" });
+                    string reason = ex is System.Net.Http.HttpRequestException
+                        ? Loc.Get("reason.downloadShort")
+                        : ManagedSources.Clip(ex.Message);
+                    results.Add(Fail(label, pkg, report, reason));
                 }
             }
-            return ok;
+            return results;
         }
 
-        private static async Task<bool> InstallPackageAsync(
-            string addonsFolder, ManagedEntry entry, ManagedPackage pkg, GitHubClient github,
+        private static PackageResult Fail(string label, ManagedPackage pkg, Action<InstallProgress> report, string reason)
+        {
+            report(new InstallProgress { Addon = label, Phase = "skip", Percent = -1,
+                Message = Loc.Format("summary.failed", label, reason) });
+            return new PackageResult { DisplayName = label, Key = pkg.Key, Outcome = PackageOutcome.Failed, Reason = reason };
+        }
+
+        private static async Task<PackageResult> InstallPackageAsync(
+            string addonsFolder, string product, ManagedPackage pkg, string label, GitHubClient github,
             InstallManifest manifest, Action<InstallProgress> report, bool force,
             CancellationToken cancel)
         {
-            var resolved = ManagedAddons.Resolved(pkg);
+            var resolved = ManagedAddons.Resolved(pkg, product);
             string current = manifest.GetTag(pkg.Key);
-            bool rootsPresent = pkg.RequiredRoots.All(r => Directory.Exists(Path.Combine(addonsFolder, r)));
+            bool rootsPresent = ManagedAddons.RootsPresent(addonsFolder, pkg);
+
+            PackageResult Result(PackageOutcome outcome, string version) => new PackageResult
+            {
+                DisplayName = label, Key = pkg.Key, Outcome = outcome,
+                Version = ManagedAddons.DisplayVersion(version ?? ""),
+            };
+
+            // Newest version unknown: leave the installed copy alone, even on a
+            // repair run. Installing the built-in pin here could downgrade it.
+            if (ManagedAddons.KeepUnchecked(addonsFolder, pkg, resolved))
+            {
+                Logger.Warning($"{pkg.Key}: newest version unknown — installed copy left as it is.");
+                report(new InstallProgress { Addon = label, Phase = "skip", Percent = 100,
+                    Message = Loc.Format("summary.unchecked", label) });
+                return Result(PackageOutcome.Unchecked, current);
+            }
 
             if (!force && rootsPresent &&
                 string.Equals(current, resolved.Version, StringComparison.OrdinalIgnoreCase))
             {
-                report(new InstallProgress { Addon = entry.DisplayName, Phase = "skip",
-                    Percent = 100, Message = Loc.Format("ai.upToDate", entry.DisplayName, resolved.Version) });
-                return RemoveObsoleteRoots(addonsFolder, entry, pkg, report);
+                report(new InstallProgress { Addon = label, Phase = "skip",
+                    Percent = 100, Message = Loc.Format("ai.upToDate", label, resolved.Version) });
+                string stuck = RemoveObsoleteRoots(addonsFolder, label, pkg, report);
+                return stuck == null ? Result(PackageOutcome.Current, current)
+                                     : Fail(label, pkg, report, Loc.Format("reason.obsolete", stuck));
             }
 
             // Never write through a developer's symlink/junction.
@@ -578,9 +904,9 @@ namespace SkuInstaller
                 if (AddonInstaller.IsSymlinked(addonsFolder, root))
                 {
                     Logger.Warning($"{pkg.Key}: {root} is a symlink/junction — left untouched.");
-                    report(new InstallProgress { Addon = entry.DisplayName, Phase = "skip",
-                        Percent = 100, Message = Loc.Format("ai.symlink", entry.DisplayName) });
-                    return true;
+                    report(new InstallProgress { Addon = label, Phase = "skip",
+                        Percent = 100, Message = Loc.Format("ai.symlink", label) });
+                    return Result(PackageOutcome.Current, current);
                 }
             }
 
@@ -589,7 +915,7 @@ namespace SkuInstaller
             string staging = Path.Combine(TempRoot, $"managed_{pkg.Key}_{Guid.NewGuid():N}");
             try
             {
-                Logger.Info($"{pkg.Key}: downloading {resolved.Url} ({resolved.Version})");
+                Logger.Info($"{pkg.Key}: downloading {ManagedSources.Clip(resolved.Url)} ({resolved.Version})");
                 int lastPct = -2;
                 await github.DownloadFileAsync(resolved.Url, tempZip, (done, total) =>
                 {
@@ -597,70 +923,116 @@ namespace SkuInstaller
                     if (pct == lastPct) return;
                     lastPct = pct;
                     string mb = total > 0 ? $"{done / 1048576} / {total / 1048576} MB" : $"{done / 1048576} MB";
-                    report(new InstallProgress { Addon = entry.DisplayName + " (" + pkg.Key + ")",
+                    report(new InstallProgress { Addon = label + " (" + pkg.Key + ")",
                         Phase = "download", Percent = pct,
-                        Message = Loc.Format("ai.downloading", entry.DisplayName, mb) });
+                        Message = Loc.Format("ai.downloading", label, mb) });
                 }, cancel);
                 cancel.ThrowIfCancellationRequested();
 
-                // Integrity: pinned sources carry a baked-in hash. Live github
-                // downloads are the canonical release URL over TLS — the same
-                // trust model every Sku download in this installer uses.
-                if (!string.IsNullOrEmpty(resolved.Sha256) && !VerifySha256(tempZip, resolved.Sha256))
+                // Integrity: pinned and version-list sources carry a SHA-256,
+                // WoWInterface publishes an MD5. Live github downloads are the
+                // canonical release URL over TLS — the same trust model every Sku
+                // download in this installer uses.
+                if (!string.IsNullOrEmpty(resolved.Sha256) && !VerifyHash(tempZip, resolved.Sha256, SHA256.Create()))
                 {
                     Logger.Warning($"{pkg.Key}: SHA-256 mismatch — refusing the download.");
-                    report(new InstallProgress { Addon = entry.DisplayName, Phase = "skip",
-                        Percent = -1, Message = Loc.Format("managed.badHash", entry.DisplayName) });
-                    return false;
+                    return Fail(label, pkg, report, Loc.Get("reason.badHash"));
+                }
+                if (!string.IsNullOrEmpty(resolved.Md5) && !VerifyHash(tempZip, resolved.Md5, MD5.Create()))
+                {
+                    Logger.Warning($"{pkg.Key}: MD5 mismatch — refusing the download.");
+                    return Fail(label, pkg, report, Loc.Get("reason.badHash"));
                 }
 
-                report(new InstallProgress { Addon = entry.DisplayName + " (" + pkg.Key + ")",
+                report(new InstallProgress { Addon = label + " (" + pkg.Key + ")",
                     Phase = "extract", Percent = -1,
-                    Message = Loc.Format("ai.extracting", entry.DisplayName) });
+                    Message = Loc.Format("ai.extracting", label) });
                 Directory.CreateDirectory(staging);
                 ZipFile.ExtractToDirectory(tempZip, staging);
 
                 // Validate the zip's shape before touching AddOns: every top-level
-                // folder must be expected (or match the prefix) and carry a TOC;
-                // every required folder must actually be in the zip.
+                // folder must be expected or an acceptable new folder, each with a
+                // TOC; every required folder must actually be in the zip.
                 var roots = Directory.GetDirectories(staging).Select(Path.GetFileName).ToList();
                 if (Directory.GetFiles(staging).Length > 0)
                 {
                     Logger.Warning($"{pkg.Key}: loose files at the zip root — refusing.");
-                    return false;
+                    return Fail(label, pkg, report, Loc.Get("reason.badFormat"));
                 }
+                var newRoots = new List<string>();
                 foreach (var root in roots)
                 {
-                    bool allowed = pkg.RequiredRoots.Contains(root, StringComparer.OrdinalIgnoreCase) ||
-                                   (!string.IsNullOrEmpty(pkg.RootPrefix) &&
-                                    root.StartsWith(pkg.RootPrefix, StringComparison.OrdinalIgnoreCase));
-                    if (!allowed)
+                    bool hasToc = Directory.GetFiles(Path.Combine(staging, root), "*.toc").Length > 0;
+                    switch (ManagedSources.ClassifyRoot(root, pkg, hasToc))
                     {
-                        Logger.Warning($"{pkg.Key}: unexpected top-level folder '{root}' — refusing.");
-                        return false;
+                        case RootVerdict.Refused:
+                            Logger.Warning($"{pkg.Key}: top-level folder '{root}' refused (TOC: {hasToc}).");
+                            return Fail(label, pkg, report,
+                                Loc.Format(hasToc ? "reason.refusedFolder" : "reason.noToc", root));
+                        case RootVerdict.NewFolder:
+                            if (ManagedSources.Names(pkg.OptionalRoots, root)) break;
+                            newRoots.Add(root);
+                            Logger.Info($"{pkg.Key}: new top-level folder '{root}' accepted.");
+                            break;
                     }
-                    if (Directory.GetFiles(Path.Combine(staging, root), "*.toc").Length == 0)
-                    {
-                        Logger.Warning($"{pkg.Key}: '{root}' has no TOC file — refusing.");
-                        return false;
-                    }
+                }
+
+                // An optional folder (QuestieTrace) is never created: only one the
+                // user already has is written. It is not this package's own folder.
+                foreach (var root in roots.Where(r => ManagedSources.Names(pkg.OptionalRoots, r)
+                                                      && !Directory.Exists(Path.Combine(addonsFolder, r))).ToList())
+                {
+                    roots.Remove(root);
+                    Logger.Info($"{pkg.Key}: optional folder '{root}' not installed (not present).");
                 }
                 foreach (var required in pkg.RequiredRoots)
                 {
                     if (!roots.Contains(required, StringComparer.OrdinalIgnoreCase))
                     {
                         Logger.Warning($"{pkg.Key}: required folder '{required}' missing from the zip — refusing.");
-                        return false;
+                        return Fail(label, pkg, report, Loc.Format("reason.missingFolder", required));
                     }
                 }
 
-                report(new InstallProgress { Addon = entry.DisplayName + " (" + pkg.Key + ")",
-                    Phase = "install", Percent = -1,
-                    Message = Loc.Format("ai.installing", entry.DisplayName) });
+                // A new folder never replaces another addon the user already has:
+                // an existing one is only written when it carries the package's
+                // name (e.g. "QuestieExtra" for Questie) or this package installed it in
+                // an earlier run (recorded in the manifest).
+                string rootsKey = pkg.Key + RootsSuffix;
+                var ownRoots = (manifest.GetTag(rootsKey) ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var root in newRoots)
+                {
+                    bool exists = Directory.Exists(Path.Combine(addonsFolder, root));
+                    bool named = pkg.RequiredRoots.Any(r => root.StartsWith(r, StringComparison.OrdinalIgnoreCase));
+                    if (exists && !named && !ownRoots.Contains(root, StringComparer.OrdinalIgnoreCase))
+                    {
+                        Logger.Warning($"{pkg.Key}: '{root}' already exists and is not this package's — refusing.");
+                        return Fail(label, pkg, report, Loc.Format("reason.folderTaken", root));
+                    }
+                }
 
+                report(new InstallProgress { Addon = label + " (" + pkg.Key + ")",
+                    Phase = "install", Percent = -1,
+                    Message = Loc.Format("ai.installing", label) });
+
+                var added = newRoots.Where(r => !Directory.Exists(Path.Combine(addonsFolder, r))).ToList();
+
+                // Record the package's extra folders before writing any of them, and
+                // on disk at once: a run that stops halfway must not leave a folder
+                // the next run would take for another addon's.
+                if (newRoots.Count > 0)
+                {
+                    manifest.SetTag(rootsKey, string.Join(";", ownRoots.Union(newRoots, StringComparer.OrdinalIgnoreCase)));
+                    manifest.Save(addonsFolder);
+                }
                 int locked = 0;
                 foreach (var root in roots)
                 {
+                    if (AddonInstaller.IsSymlinked(addonsFolder, root))
+                    {
+                        Logger.Warning($"{pkg.Key}: {root} is a symlink/junction — left untouched.");
+                        continue;
+                    }
                     string source = Path.Combine(staging, root);
                     string target = Path.Combine(addonsFolder, root);
                     if (!WowLocator.IsGameRunning() && Directory.Exists(target))
@@ -672,18 +1044,26 @@ namespace SkuInstaller
                 if (locked > 0)
                 {
                     // Incomplete — leave the old tag so the next run retries.
-                    report(new InstallProgress { Addon = entry.DisplayName, Phase = "done",
-                        Percent = 100, Message = Loc.Format("ai.locked", entry.DisplayName, locked) });
                     Logger.Warning($"{pkg.Key}: {locked} locked file(s); version NOT recorded.");
-                    return false;
+                    return Fail(label, pkg, report, Loc.Format("reason.locked", locked));
                 }
 
                 manifest.SetTag(pkg.Key, resolved.Version);
-                report(new InstallProgress { Addon = entry.DisplayName + " (" + pkg.Key + ")",
+                report(new InstallProgress { Addon = label + " (" + pkg.Key + ")",
                     Phase = "done", Percent = 100,
-                    Message = Loc.Format("ai.installed", entry.DisplayName, resolved.Version) });
+                    Message = Loc.Format("ai.installed", label, ManagedAddons.DisplayVersion(resolved.Version)) });
+                foreach (var root in added)
+                    report(new InstallProgress { Addon = label + " (" + root + ")", Phase = "done", Percent = 100,
+                        Message = Loc.Format("summary.newFolder", label, root) });
                 Logger.Info($"{pkg.Key}: installed {resolved.Version}.");
-                return RemoveObsoleteRoots(addonsFolder, entry, pkg, report);
+
+                string stuck = RemoveObsoleteRoots(addonsFolder, label, pkg, report);
+                if (stuck != null)
+                    return Fail(label, pkg, report, Loc.Format("reason.obsolete", stuck));
+
+                var result = Result(PackageOutcome.Installed, resolved.Version);
+                result.NewFolders.AddRange(added);
+                return result;
             }
             finally
             {
@@ -694,38 +1074,38 @@ namespace SkuInstaller
 
         /// <summary>
         /// Deletes the package's obsolete folders (exact names, never a symlink),
-        /// only ever after the new package is in place. Returns false when one
-        /// could not be removed (e.g. locked); the next run retries.
+        /// only ever after the new package is in place. Returns the first folder
+        /// that could not be removed (e.g. locked), or null; the next run retries.
         /// </summary>
-        private static bool RemoveObsoleteRoots(string addonsFolder, ManagedEntry entry,
-                                                ManagedPackage pkg, Action<InstallProgress> report)
+        private static string RemoveObsoleteRoots(string addonsFolder, string label,
+                                                  ManagedPackage pkg, Action<InstallProgress> report)
         {
-            bool ok = true;
+            string stuck = null;
             foreach (var root in ManagedAddons.ObsoleteRootsPresent(addonsFolder, pkg).ToList())
             {
                 try
                 {
                     Directory.Delete(Path.Combine(addonsFolder, root), true);
                     Logger.Info($"{pkg.Key}: removed obsolete folder {root}.");
-                    report(new InstallProgress { Addon = entry.DisplayName + " (" + pkg.Key + ")",
+                    report(new InstallProgress { Addon = label + " (" + pkg.Key + ")",
                         Phase = "cleanup:" + root, Percent = 100,
-                        Message = Loc.Format("managed.obsoleteRemoved", entry.DisplayName, root) });
+                        Message = Loc.Format("managed.obsoleteRemoved", label, root) });
                 }
                 catch (Exception ex)
                 {
-                    ok = false;
+                    stuck = stuck ?? root;
                     Logger.Warning($"{pkg.Key}: could not remove obsolete folder {root}: {ex.Message}");
                 }
             }
-            return ok;
+            return stuck;
         }
 
-        private static bool VerifySha256(string file, string expected)
+        private static bool VerifyHash(string file, string expected, HashAlgorithm algorithm)
         {
-            using (var sha = SHA256.Create())
+            using (algorithm)
             using (var stream = File.OpenRead(file))
             {
-                string actual = BitConverter.ToString(sha.ComputeHash(stream))
+                string actual = BitConverter.ToString(algorithm.ComputeHash(stream))
                                             .Replace("-", "").ToLowerInvariant();
                 return string.Equals(actual, expected.Trim().ToLowerInvariant(), StringComparison.Ordinal);
             }

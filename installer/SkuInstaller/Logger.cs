@@ -5,25 +5,71 @@ using System.IO;
 namespace SkuInstaller
 {
     /// <summary>
-    /// Buffered logger. Mirrors the Arena installer behaviour: keep everything in
-    /// memory, only offer to drop a log on the Desktop if something went wrong (so
-    /// clean installs don't litter the Desktop). The MainForm can also surface the
-    /// most recent line for screen-reader announcement.
+    /// Buffered logger. Every run writes its lines to the updater folder
+    /// (<see cref="RunLogPath"/>); a Desktop copy is made only when a run
+    /// reports a failure, so clean runs don't litter the Desktop.
     /// </summary>
     public static class Logger
     {
         private static readonly List<string> _lines = new List<string>();
-        private static bool _hasErrors;
+
+        /// <summary>Test hook for SkuSelfTest: a throwaway folder instead of the Desktop.</summary>
+        internal static string DesktopOverride;
+
+        private const string LogFileName = "Sku-Ever-Installer.log";
+
+        /// <summary>Where every run leaves its log: next to the persistent updater.</summary>
+        public static string RunLogPath => Path.Combine(Shortcut.PersistentDir, LogFileName);
+
+        private static string DesktopLogPath => Path.Combine(
+            DesktopOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.Desktop), LogFileName);
+
+        /// <summary>
+        /// Writes this run's log to <see cref="RunLogPath"/>, replacing the previous
+        /// run's. Every run, success or not, so "what did the installer do last
+        /// time" always has an answer. Returns the path, or null if it could not
+        /// be written.
+        /// </summary>
+        public static string SaveRunLog() => WriteTo(RunLogPath);
+
+        /// <summary>
+        /// End of an install run: the log always goes to the updater folder; a
+        /// copy goes to the Desktop only when the summary reports a failure (not
+        /// for mere warnings such as "not running as administrator"). Returns the
+        /// Desktop path when a copy was made, else null.
+        /// </summary>
+        public static string FinishRun(bool failed)
+        {
+            SaveRunLog();
+            return failed ? WriteTo(DesktopLogPath) : null;
+        }
+
+        private static string WriteTo(string path)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                string[] snapshot;
+                lock (_lines) snapshot = _lines.ToArray();
+                File.WriteAllLines(path, snapshot);
+                return path;
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
         public static string LastLine { get; private set; } = "";
-        public static bool HasErrors => _hasErrors;
+
+        /// <summary>A copy of the lines so far (SkuSelfTest).</summary>
+        internal static string[] Lines { get { lock (_lines) return _lines.ToArray(); } }
 
         public static void Info(string msg) => Add("INFO", msg);
-        public static void Warning(string msg) { _hasErrors = true; Add("WARN", msg); }
+        public static void Warning(string msg) => Add("WARN", msg);
 
         public static void Error(string msg, Exception ex = null)
         {
-            _hasErrors = true;
             Add("ERROR", ex == null ? msg : $"{msg}: {ex.Message}\n{ex.StackTrace}");
         }
 
@@ -31,30 +77,8 @@ namespace SkuInstaller
         {
             // No Date.now in WoW Lua land, but this is plain C# — timestamp freely.
             string line = $"[{DateTime.Now:HH:mm:ss}] {level}: {msg}";
-            _lines.Add(line);
+            lock (_lines) _lines.Add(line);
             LastLine = $"{level}: {msg}";
-        }
-
-        /// <summary>
-        /// Writes the buffer to the Desktop if there were warnings/errors (or if
-        /// <paramref name="force"/>). Returns the path written, or null.
-        /// </summary>
-        public static string SaveIfNeeded(bool force = false)
-        {
-            if (!_hasErrors && !force)
-                return null;
-
-            try
-            {
-                string desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-                string path = Path.Combine(desktop, "Sku-Ever-Installer.log");
-                File.WriteAllLines(path, _lines);
-                return path;
-            }
-            catch
-            {
-                return null;
-            }
         }
     }
 }

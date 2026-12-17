@@ -130,14 +130,18 @@ namespace SkuInstaller
         }
 
         /// <summary>
-        /// One list row: the addon's proper name plus the version this run would
-        /// install, e.g. "Deadly Boss Mods — 12.1.8". The names are proper nouns
+        /// One list row: the addon's proper name plus the newest version, e.g.
+        /// "Deadly Boss Mods — 12.1.8" (as published for WoW Forever, the client
+        /// Sku-Ever is for). Without a checked version the row shows the name
+        /// alone rather than an old built-in number. The names are proper nouns
         /// and stay untranslated.
         /// </summary>
         private static string ManagedItemText(ManagedEntry entry)
         {
-            string version = ManagedAddons.Resolved(entry.Packages[0]).Version ?? "";
-            return $"{entry.DisplayName} — {ManagedAddons.DisplayVersion(version)}";
+            var resolved = ManagedAddons.Resolved(entry.Packages[0], Config.ForeverFlavor);
+            return resolved.Checked
+                ? $"{entry.DisplayName} — {ManagedAddons.DisplayVersion(resolved.Version ?? "")}"
+                : entry.DisplayName;
         }
 
         /// <summary>Adds a checkbox plus its own description label underneath.</summary>
