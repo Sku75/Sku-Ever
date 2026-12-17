@@ -1152,6 +1152,8 @@ local function ButtonContentNameHelper(aActionType, aId, aSubType, aActionBarNam
 			if name then
 				rName = _G[name] or name
 			end
+		elseif aActionType == "summonmount" and C_MountJournal and C_MountJournal.GetMountInfoByID then
+			rName = C_MountJournal.GetMountInfoByID(aId) or L["Unbekannt"]
 		elseif aActionType == "companion" then
 			local name, rank, icon, castTime, minRange, maxRange, spellID = GetSpellInfo(aId)
 			rName = name
@@ -1287,6 +1289,71 @@ local function MacrosMenuBuilder(aParentEntry)
 
 		if tHasEntries == false then
 			SkuOptions:InjectMenuItems(self, {L["Menu empty"]}, SkuGenericMenuItem)
+		end
+	end
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
+-- [17.12.2026] Mounts. Forever keeps mounts in a collection (mount journal), not in the spell book, so the button menu lists them
+-- here. Without a journal the client's companion list ("MOUNT") is used. The entry is always there; without a mount it says so.
+local function tCollectedMounts()
+	local rList = {}
+	if C_MountJournal and C_MountJournal.GetMountIDs and C_MountJournal.GetMountInfoByID then
+		for _, tMountID in ipairs(C_MountJournal.GetMountIDs() or {}) do
+			local name, spellID, _, _, _, _, _, _, _, shouldHideOnChar, isCollected = C_MountJournal.GetMountInfoByID(tMountID)
+			if name and isCollected and not shouldHideOnChar then
+				rList[#rList + 1] = { name = name, mountID = tMountID, spellID = spellID }
+			end
+		end
+	elseif GetNumCompanions and GetCompanionInfo then
+		for i = 1, GetNumCompanions("MOUNT") or 0 do
+			local _, name, spellID = GetCompanionInfo("MOUNT", i)
+			if spellID then
+				rList[#rList + 1] = { name = name or GetSpellInfo(spellID), companionIndex = i, spellID = spellID }
+			end
+		end
+	end
+	table.sort(rList, function(a, b) return tostring(a.name) < tostring(b.name) end)
+	return rList
+end
+
+-- puts the mount aMount (an entry of tCollectedMounts) onto the cursor
+local function tPickupMount(aMount)
+	if aMount.companionIndex then
+		PickupCompanion("MOUNT", aMount.companionIndex)
+		return
+	end
+	-- the journal picks up by its displayed list; a mount its filters hide is picked up by its spell
+	if C_MountJournal.GetNumDisplayedMounts and C_MountJournal.GetDisplayedMountInfo and C_MountJournal.Pickup then
+		for i = 1, C_MountJournal.GetNumDisplayedMounts() or 0 do
+			if select(12, C_MountJournal.GetDisplayedMountInfo(i)) == aMount.mountID then
+				C_MountJournal.Pickup(i)
+				if GetCursorInfo() then return end
+			end
+		end
+	end
+	if aMount.spellID then PickupSpell(aMount.spellID) end
+end
+
+local function MountsMenuBuilder(aParentEntry)
+	local tNewMenuSubEntry = SkuOptions:InjectMenuItems(aParentEntry, {L["Mounts"]}, SkuGenericMenuItem)
+	tNewMenuSubEntry.dynamic = true
+	tNewMenuSubEntry.OnEnter = function(self, aValue, aName)
+		self.selectTarget.mount = nil
+	end
+	tNewMenuSubEntry.BuildChildren = function(self)
+		local tMounts = tCollectedMounts()
+		for _, tMount in ipairs(tMounts) do
+			local tEntry = SkuOptions:InjectMenuItems(self, {tMount.name}, SkuGenericMenuItem)
+			tEntry.OnEnter = function(self, aValue, aName)
+				self.selectTarget.spellID = nil
+				self.selectTarget.itemID = nil
+				self.selectTarget.macroID = nil
+				self.selectTarget.mount = tMount
+			end
+		end
+		if #tMounts == 0 then
+			SkuOptions:InjectMenuItems(self, {L["No mount available"]}, SkuGenericMenuItem)
 		end
 	end
 end
@@ -1706,6 +1773,7 @@ local function ActionBarMenuBuilder(aParentEntry, aActionBarName, aBooktype)
 				self.macroName = nil
 				self.companionID = nil
 				self.equipmentSetID = nil
+				self.mount = nil
 				if self.buttonObj.action then
 					local tText = tActionTooltipText(self.buttonObj.action)
 					if tText then
@@ -1731,6 +1799,10 @@ local function ActionBarMenuBuilder(aParentEntry, aActionBarName, aBooktype)
 					local tName = GetMacroInfo(self.macroID)
 					if not tName or tName ~= self.macroName
 						or not tCursorToAction(self.buttonObj.action, PickupMacro, self.macroID) then
+						tSayNotPossible()
+					end
+				elseif self.mount then
+					if not tCursorToAction(self.buttonObj.action, tPickupMount, self.mount) then
 						tSayNotPossible()
 					end
 				elseif self.companionID then
@@ -1771,14 +1843,14 @@ local function ActionBarMenuBuilder(aParentEntry, aActionBarName, aBooktype)
 				self.itemID = nil
 				self.macroID = nil
 				self.macroName = nil
+				self.mount = nil
 			end
 			tNewMenuEntry.BuildChildren = function(self)
 				if aBooktype then
 					SpellBookMenuBuilder(self, aBooktype)
 				end
 				ItemsMenuBuilder(self)
-				
-				
+				MountsMenuBuilder(self)
 				MacrosMenuBuilder(self)
 				local tNewMenuSubEntry = SkuOptions:InjectMenuItems(self, {L["Bind key"]}, SkuGenericMenuItem)
 			end

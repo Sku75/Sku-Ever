@@ -2,6 +2,22 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.84 (17.12.2026)
+
+### Kurzfassung
+- Neu: Im Menü jedes Aktionsleisten-Buttons gibt es jetzt den Punkt „Reittiere“. Dort stehen alle Reittiere aus deiner Sammlung, und du kannst jedes auf den Button legen.
+- Ohne Reittier steht im Untermenü „Kein Reittier vorhanden“.
+- Im Spiel getestet. Enthält alles aus 0.83.
+
+### Reittiere auf der Aktionsleiste
+Was: Auf WoW Forever stehen Reittiere in einer eigenen Sammlung und nicht im Zauberbuch. Deshalb ließen sie sich bisher nicht auf einen Button legen. Jetzt hat das Button-Menü neben Zauberbuch, Gegenständen und Makros den Punkt „Reittiere“, alphabetisch sortiert. Ein Button mit Reittier wird mit dem Namen des Reittiers angesagt. Die Texte gibt es auf Deutsch, Englisch und Französisch.
+Wie: SkuCore/Options.lua (MountsMenuBuilder). Die Liste kommt aus der Reittier-Sammlung des Spiels (C_MountJournal), sonst aus der älteren Begleiter-Liste (GetCompanionInfo „MOUNT“). Neuer Text: L["No mount available"].
+
+### Downloads
+- Sku-Ever-0.84.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.83.
+- Nach dem Update genügt Neuladen mit /reload.
+
 ## Sku-Ever 0.83 (16.12.2026)
 
 ### Kurzfassung

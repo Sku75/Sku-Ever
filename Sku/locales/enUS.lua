@@ -1599,6 +1599,7 @@ L["Monitor"] = "Monitor"
 L["MONK"] = "MONK"
 L["Moon"]  = "moon" --
 L["Mounts"] = "Mounts"
+L["No mount available"] = "No mount available"
 L["Move Step"] = "Move"
 L["Move"]  = "Moving" --
 L["Moving"]  = "Not while moving" --
