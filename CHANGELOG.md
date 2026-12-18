@@ -2,6 +2,24 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.88 (18.12.2026)
+
+### Kurzfassung
+- Neu: Jeder Sku-Nutzer auf WoW Forever tritt dem Sku-Kanal „SkuChat“ automatisch bei, auch wenn er das Chatfenster von Blizzard nie öffnet. Das passiert 10 Sekunden nach dem Anmelden. Voraussetzung ist die Einstellung „Sku Chat Channel beitreten“, die standardmäßig an ist.
+- Neu: Der Sku-Kanal steht im ersten Chatfenster einmalig auf Audio (Blizzard-TTS). Wer ihn später im Menü anders einstellt, behält seine Wahl.
+- Neu: Sku sagt an, wer dem Sku-Kanal beitritt oder ihn verlässt („Name hat den Sku-Kanal betreten“ / „verlassen“). Der Forever-Client meldet das selbst nicht, deshalb vergleicht Sku die Mitgliederliste des Kanals.
+- Neu: Der Befehl /skuchatdiag sagt die Kanalnummer, die Mitgliederzahl und, wie viele Meldungen angekommen sind.
+- Nur WoW Forever. Enthält alles aus 0.87.
+
+### Sku-Kanal
+Was: Bisher trat Sku dem Kanal nur bei, wenn das Chatfenster von Blizzard sichtbar wurde. Wer den Chat nur über Sku liest, war deshalb oft nie im Kanal und sah ihn auch nicht in den Chat-Einstellungen. Beitritts- und Austrittsmeldungen kamen auf Forever nicht an, im TBC-Client schon.
+Wie: SkuChat/Core.lua. Der Beitritt läuft zusätzlich zeitverzögert nach dem Anmelden. Den Audio-Standard setzt SkuChat:EnsureSkuChannelAudioDefault einmal je Profil. Die Ansagen kommen aus der Mitgliederliste (C_ChatInfo.GetChannelRosterInfo) bei den Listen- und Zähl-Ereignissen des Spiels. Die erste Liste nach dem Anmelden ist nur der Ausgangspunkt und wird nicht angesagt.
+
+### Downloads
+- Sku-Ever-0.88.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.87.
+- Nach dem Update genügt Neuladen mit /reload.
+
 ## Sku-Ever 0.87 (18.12.2026)
 
 ### Kurzfassung

@@ -3640,6 +3640,15 @@ function SkuChat:PLAYER_LOGIN(...)
 		end)
 	end)
 
+	-- WoW Forever: the join above only runs when ChatFrame1 is SHOWN, which a Sku user may never do (the chat is read by Sku). Join
+	-- (or leave, per the setting) a little after the world has loaded, whatever the chat window does. Safe to repeat: it only acts
+	-- when the state differs from the setting.
+	if Sku.isForever then
+		C_Timer.After(10, function()
+			SkuChat:JoinOrLeaveSkuChatChannel()
+		end)
+	end
+
 	ChatFrame1EditBox:HookScript("OnTextChanged", function(self, a, b, c)
 		if SkuChatEditboxHookFlag == false then
 			local tCurrentText = ChatFrame1EditBox:GetText() or ""
@@ -4106,6 +4115,34 @@ function SkuChat:ChatFrame1EditBoxOnHide()
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
+-- WoW Forever: every Sku user listens to the Sku channel as audio by default. Done ONCE per profile (flag skuChannelAudioDefault), so
+-- a later choice in the menu (Inactive, Text, other voice) stays. The first tab gets a channel entry for "SkuChat" set to audio
+-- (Blizzard TTS, the value Sku itself uses when the channel is joined) unless the player already has audio or Sku TTS there.
+function SkuChat:EnsureSkuChannelAudioDefault()
+	if not Sku.isForever then return end
+	local tSettings = SkuSettings:Sub("SkuChat")
+	if not tSettings or tSettings.skuChannelAudioDefault == true then return end
+	local tTab = tSettings.tabs and tSettings.tabs[1]
+	if not tTab then return end
+	tTab.channels = tTab.channels or {}
+	local tEntry
+	for y = 1, #tTab.channels do
+		if tTab.channels[y] and tTab.channels[y].name and string.lower(tTab.channels[y].name) == "skuchat" then
+			tEntry = tTab.channels[y]
+			break
+		end
+	end
+	if not tEntry then
+		tEntry = {name = "SkuChat"}
+		tTab.channels[#tTab.channels + 1] = tEntry
+	end
+	if tEntry.status ~= play and tEntry.status ~= skuTts then
+		tEntry.status = play
+		if not InCombatLockdown() then pcall(SkuChat.InitTab, SkuChat, 1) end
+	end
+	tSettings.skuChannelAudioDefault = true
+end
+
 function SkuChat:JoinOrLeaveSkuChatChannel()
 	local id, name, instanceID, isCommunitiesChannel = GetChannelName("SkuChat")
 
@@ -4119,6 +4156,10 @@ function SkuChat:JoinOrLeaveSkuChatChannel()
 			-- (Latent: the `id == 0` gate above means it only fires for someone not
 			-- yet in the SkuChat channel — i.e. every fresh Era install.)
 			ChatFrame1:AddChannel("SkuChat")
+		end
+		-- (Forever) after the join notice created the first tab's entry, make sure it is set to audio, once
+		if Sku.isForever then
+			C_Timer.After(2, function() SkuChat:EnsureSkuChannelAudioDefault() end)
 		end
 	else
 		if id ~= 0 then
@@ -5022,5 +5063,86 @@ function SkuChat:RegisterChatFrame(aFrameIndex)
 	for _, tFrameIndex in pairs(tFrameList) do
 		SkuChat_OnLoad(_G[SkuSettings:Sub("SkuChat").tabs[tFrameIndex].frameName])
 		SkuChat_ConfigEventHandler(_G[SkuSettings:Sub("SkuChat").tabs[tFrameIndex].frameName], "UPDATE_CHAT_WINDOWS")
+	end
+end
+
+
+---------------------------------------------------------------------------------------------------------------------------------------
+-- SkuChat channel: who joined / left (WoW Forever, 18.12.2026, TRIAL - needs the in-game test).
+-- The client did not give a join / leave line for this channel, so Sku compares the channel's member list itself: on every roster
+-- or count event (and on the old join/leave events) it reads C_ChatInfo.GetChannelRosterInfo, and speaks names that appeared or
+-- vanished. The first list after login is only the starting point and is not announced.
+-- /skuchatdiag speaks the counters (events seen, list size, windows listening); /skuchatdiag 0 resets them.
+---------------------------------------------------------------------------------------------------------------------------------------
+do
+	if Sku and Sku.isForever then
+		local tCount = { JOIN = 0, LEAVE = 0, NOTICE_USER = 0, ROSTER = 0, COUNT = 0, SCANS = 0, JOINED = 0, LEFT = 0 }
+		local tKnown, tLastSize = nil, 0
+		local tFrame = CreateFrame("Frame")
+		for _, tEvent in ipairs({ "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE", "CHAT_MSG_CHANNEL_NOTICE_USER", "CHANNEL_ROSTER_UPDATE", "CHANNEL_COUNT_UPDATE" }) do
+			pcall(tFrame.RegisterEvent, tFrame, tEvent)
+		end
+		local tSay = function(aText)
+			pcall(function() SkuOptions.Voice:OutputStringBTtts(aText, true, true, 0.2, nil, nil, nil, 2) end)
+		end
+		local function tScan()
+			local tId = GetChannelName("SkuChat")
+			if not tId or tId == 0 or not (C_ChatInfo and C_ChatInfo.GetChannelRosterInfo) then return end
+			local tNow, tSize = {}, 0
+			for i = 1, 500 do
+				local tOk, tName = pcall(C_ChatInfo.GetChannelRosterInfo, tId, i)
+				if not tOk or not tName then break end
+				if Sku.IsSecret and Sku.IsSecret(tName) then return end
+				tNow[tName] = true
+				tSize = tSize + 1
+			end
+			tCount.SCANS = tCount.SCANS + 1
+			-- an empty answer while we knew members means "list not loaded yet", not "everybody left"
+			if tSize == 0 and tKnown and tLastSize > 0 then return end
+			local tSelf = UnitName("player")
+			if tKnown then
+				for tName in pairs(tNow) do
+					if not tKnown[tName] and tName ~= tSelf then
+						tCount.JOINED = tCount.JOINED + 1
+						tSay(tName .. " " .. Sku.deEn("hat den Sku-Kanal betreten", "joined the Sku channel", "a rejoint le canal Sku"))
+					end
+				end
+				for tName in pairs(tKnown) do
+					if not tNow[tName] and tName ~= tSelf then
+						tCount.LEFT = tCount.LEFT + 1
+						tSay(tName .. " " .. Sku.deEn("hat den Sku-Kanal verlassen", "left the Sku channel", "a quitté le canal Sku"))
+					end
+				end
+			end
+			tKnown, tLastSize = tNow, tSize
+		end
+		tFrame:SetScript("OnEvent", function(_, aEvent, ...)
+			local tKind = string.sub(aEvent, 1, 9) == "CHAT_MSG_" and string.sub(aEvent, 18) or (aEvent == "CHANNEL_ROSTER_UPDATE" and "ROSTER" or "COUNT")
+			tCount[tKind] = (tCount[tKind] or 0) + 1
+			-- the roster events carry the channel number first; the chat events are scanned too (cheap)
+			C_Timer.After(0.5, tScan)
+		end)
+		C_Timer.After(15, tScan)   -- starting point after login (the channel is joined a moment after the world loads)
+		SLASH_SKUCHATDIAG1 = "/skuchatdiag"
+		SlashCmdList["SKUCHATDIAG"] = function(aMsg)
+			if aMsg == "0" then for k in pairs(tCount) do tCount[k] = 0 end return end
+			tScan()
+			local tId = GetChannelName("SkuChat")
+			local tTabs, tReg = 0, 0
+			for x = 1, #SkuSettings:Sub("SkuChat").tabs do
+				local f = _G[SkuSettings:Sub("SkuChat").tabs[x].frameName or ""]
+				if f then
+					tTabs = tTabs + 1
+					if f:IsEventRegistered("CHAT_MSG_CHANNEL_JOIN") then tReg = tReg + 1 end
+				end
+			end
+			local tText = "Kanal Sku Chat Nummer " .. tostring(tId) .. ", Mitglieder in der Liste " .. tLastSize
+				.. ", Listen-Ereignisse " .. tCount.ROSTER .. ", Zähl-Ereignisse " .. tCount.COUNT
+				.. ", alte Beitritte " .. tCount.JOIN .. ", alte Austritte " .. tCount.LEAVE
+				.. ", neu angesagt: betreten " .. tCount.JOINED .. ", verlassen " .. tCount.LEFT
+				.. ", Fenster " .. tTabs .. ", davon mit Beitritt " .. tReg
+			print("SkuChatDiag: " .. tText)
+			tSay(tText)
+		end
 	end
 end
