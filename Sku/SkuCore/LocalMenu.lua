@@ -3889,6 +3889,40 @@ function SkuCore:Build_ClassTrainerFrame(aParentChilds)
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
+-- Enter auf "Handeln". Zwei Aufrufer: der Eintrag im Handelsfenster und der in der Verzauberliste
+-- (professionsForever.lua). true = es wurde etwas ausgeloest, false = der Grund wurde angesagt.
+-- aSpeakDelay: Ansage verzoegern, wenn der Aufrufer auf dem Eintrag stehen bleibt (sonst loescht die Menuezeile sie).
+function SkuCore:TradeAcceptFromMenu(aSpeakDelay)
+	local function tSay(aText)
+		local function tOut() pcall(function() SkuOptions.Voice:OutputStringBTtts(aText, true, true, 0.2, nil, nil, nil, 2) end) end
+		if aSpeakDelay then C_Timer.After(aSpeakDelay, tOut) else tOut() end
+	end
+	-- Haengt eine Sicherheitsabfrage, ist NICHT der Handelsknopf der richtige
+	-- Knopf -- der bleibt sichtbar und wirkungslos. Enter auf "Handeln" bedient
+	-- dann das, was tatsaechlich auf eine Antwort wartet; sonst muesste der
+	-- Nutzer erst raten, dass es einen zweiten Eintrag gibt.
+	if SkuCore._tSecureTradePending == true then
+		SkuCore:SecureTradeConfirm()
+		return true
+	end
+	-- Deaktiviert ist der Knopf, solange die eigene Bestaetigung schon steht
+	-- (TradeFrame_SetAcceptState) oder das eingetippte Gold das eigene Vermoegen
+	-- uebersteigt. Ein Klick darauf ist folgenlos, also sagen statt schweigen.
+	-- Der Grund kommt aus SkuCore:TradeAcceptBlockedReason, damit Menue und
+	-- SKU_KEY_TRADEACCEPT dieselbe Auskunft geben.
+	local tReason = SkuCore:TradeAcceptBlockedReason()
+	if tReason then
+		tSay(tReason)
+		return false
+	end
+	_G["TradeFrameTradeButton"]:Click()
+	-- Kein "Handel bestaetigt" mehr an dieser Stelle: der Klick ist nur eine
+	-- Anfrage. Bestaetigt wird ueber TRADE_ACCEPT_UPDATE (playerAccepted == 1)
+	-- angesagt, abgelehnt ueber die Sicherheitsabfrage.
+	tSay(L["TRADE_WaitingConfirm"])
+	return true
+end
+
 function SkuCore:Build_TradeFrame(aParentChilds)
 	local L = Sku.L
 
@@ -4156,31 +4190,9 @@ function SkuCore:Build_TradeFrame(aParentChilds)
 			textFull = tAcceptDetail,
 			childs = {},
 			func = function()
-				-- Haengt eine Sicherheitsabfrage, ist NICHT der Handelsknopf der richtige
-				-- Knopf -- der bleibt sichtbar und wirkungslos. Enter auf "Handeln" bedient
-				-- dann das, was tatsaechlich auf eine Antwort wartet; sonst muesste der
-				-- Nutzer erst raten, dass es einen zweiten Eintrag gibt.
-				if SkuCore._tSecureTradePending == true then
-					SkuCore:SecureTradeConfirm()
+				if SkuCore:TradeAcceptFromMenu() then
 					tRebuildAndRepin(L["TRADE_Accept"])
-					return
 				end
-				-- Deaktiviert ist der Knopf, solange die eigene Bestaetigung schon steht
-				-- (TradeFrame_SetAcceptState) oder das eingetippte Gold das eigene Vermoegen
-				-- uebersteigt. Ein Klick darauf ist folgenlos, also sagen statt schweigen.
-				-- Der Grund kommt aus SkuCore:TradeAcceptBlockedReason, damit Menue und
-				-- SKU_KEY_TRADEACCEPT dieselbe Auskunft geben.
-				local tReason = SkuCore:TradeAcceptBlockedReason()
-				if tReason then
-					pcall(function() SkuOptions.Voice:OutputStringBTtts(tReason, true, true, 0.2, nil, nil, nil, 2) end)
-					return
-				end
-				_G["TradeFrameTradeButton"]:Click()
-				-- Kein "Handel bestaetigt" mehr an dieser Stelle: der Klick ist nur eine
-				-- Anfrage. Bestaetigt wird ueber TRADE_ACCEPT_UPDATE (playerAccepted == 1)
-				-- angesagt, abgelehnt ueber die Sicherheitsabfrage.
-				pcall(function() SkuOptions.Voice:OutputStringBTtts(L["TRADE_WaitingConfirm"], true, true, 0.2, nil, nil, nil, 2) end)
-				tRebuildAndRepin(L["TRADE_Accept"])
 			end,
 		}
 	end

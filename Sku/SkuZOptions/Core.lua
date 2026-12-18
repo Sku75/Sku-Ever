@@ -6342,6 +6342,9 @@ local function SkuIterateGossipList(aGossipListTable, aParentMenuTable, aTab)
 			-- "activate this talent spec", "confirm dialog button". The
 			-- normal `click = true` + `func` path always injects the
 			-- Linksklick/Rechtsklick children, which is wrong for those.
+			if aGossipListTable[index].actionInPlace then
+				tNewMenuEntry.actionInPlace = true
+			end
 			if tNewMenuEntry and aGossipListTable[index].directAction == true then
 				-- Optional macrotext route: executed via the secure
 				-- ENTER button so even functions that need a hardware
@@ -6355,6 +6358,8 @@ local function SkuIterateGossipList(aGossipListTable, aParentMenuTable, aTab)
 						if not tOk and SkuErrorLog and SkuErrorLog.Log then
 							SkuErrorLog:Log("directAction", tostring(tErr or "unknown"))
 						end
+						-- "act here, stay here": the entry keeps the cursor, its func does the rest
+						if aGossipListTable[index].actionInPlace then return end
 						-- Refresh the menu after the action completes so
 						-- the user lands on a sensible position. Mirror
 						-- the pattern used by the Linksklick path.

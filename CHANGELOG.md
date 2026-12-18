@@ -2,6 +2,23 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.90 (18.12.2026)
+
+### Kurzfassung
+- Neu: Verzauberkunst im Handelsfenster. Liegt bei einem offenen Handel ein Gegenstand des Partners im Platz „Wird nicht gehandelt“, steht er rechts vom Rezept in der Liste der Ziele, zum Beispiel „Handelsfenster: Lederstiefel von Lena“. Enter verzaubert ihn.
+- Neu: Darunter steht „Handeln“. Nach dem Zauber springt der Cursor von selbst dorthin, das zweite Enter bestätigt den Handel. Das Fenster muss nicht mehr gewechselt werden.
+- Fragt das Spiel, ob eine alte Verzauberung ersetzt werden soll, landet der Cursor nach „Ja“ auf „Handeln“ und nach „Nein“ wieder auf dem Gegenstand.
+- Nur WoW Forever. Enthält alles aus 0.89.
+
+### Verzaubern im Handelsfenster
+Was: Bisher standen rechts vom Rezept nur eigene Gegenstände, angelegt oder in den Taschen. Fremde Gegenstände ließen sich auf WoW Forever mit Sku nicht verzaubern. Bei offenem Handel kommen jetzt oben drei Einträge dazu: „Fenster aktualisieren“, der Gegenstand des Partners und „Handeln“. Fehlt der Gegenstand oder liegt er in einem falschen Platz, sagt das der zweite Eintrag; verzaubern lässt das Spiel nur im Platz „Wird nicht gehandelt“. Die Liste folgt dem Handel von selbst, „Fenster aktualisieren“ ist nur die Reserve. Während der Zauber läuft, bestätigt „Handeln“ nichts und sagt „Die Verzauberung wird noch gewirkt“, damit der Handel nicht ohne Verzauberung durchgeht. Endet der Handel, geht der Cursor zurück auf das Rezept.
+Wie: SkuCore/professionsForever.lua. Für einen Gegenstand im Handelsfenster gibt es im Spiel keine Ortsangabe, deshalb startet ein Makro die Verzauberung ohne Ziel und klickt im selben Tastendruck auf den Platz 7 des Partners. Geht eine Nachfrage des Spiels auf, merkt sich Sku die Stelle im Menü; SkuCore:CheckFrames stellt sie beim Schließen wieder her. „Handeln“ und der gleichnamige Eintrag im Handelsfenster benutzen dieselbe Funktion (SkuCore:TradeAcceptFromMenu in SkuCore/LocalMenu.lua). Texte auf Deutsch, Englisch und Französisch.
+
+### Downloads
+- Sku-Ever-0.90.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.89.
+- Nach dem Update genügt Neuladen mit /reload.
+
 ## Sku-Ever 0.89 (18.12.2026)
 
 ### Kurzfassung

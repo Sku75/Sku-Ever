@@ -289,9 +289,194 @@ local function tTargetActionNode(aLabel, aFunc)
 		noMenuNumbers = true, childs = {}, directAction = true, func = aFunc }
 end
 
--- Target items for enchanting: Blizzard's own list (fitting level and slot, equipped or in the bags).
+-- Enchanting the trade partner's item. GetEnchantItems only lists what the player owns, and an item in the trade window
+-- has no ItemLocation, so CraftEnchant cannot take it. The game's own way: start the enchant without a target, then the
+-- waiting spell is applied by a click on the partner's slot 7 ("will not be traded"); only that slot can be enchanted.
+-- Both steps run in ONE macro on the key press. The click on the slot stays a secure /click, only the start is Sku code.
+local TRADE_ENCHANT_SLOT_ID = 7
+
+local function tTradeOpen()
+	return _G["TradeFrame"] ~= nil and _G["TradeFrame"]:IsVisible() == true
+end
+
+-- First step, called by the macro.
+function SkuEnchantTradeStart(aRecipeId)
+	if not tTradeOpen() or not GetTradeTargetItemInfo(TRADE_ENCHANT_SLOT_ID) then return end
+	C_TradeSkillUI.CraftRecipe(aRecipeId, 1)
+	dprint("enchant trade start", aRecipeId, "targeting=" .. tostring(SpellIsTargeting()), "casting=" .. tostring(UnitCastingInfo("player") ~= nil))
+	if not SpellIsTargeting() and not UnitCastingInfo("player") then
+		C_TradeSkillUI.CraftEnchant(aRecipeId, 1, {}, nil, false)
+		dprint("enchant trade start 2", aRecipeId, "targeting=" .. tostring(SpellIsTargeting()))
+	end
+end
+
+-- true from the Enter on the trade item until the cast is done or the trade ends.
+local gTradeEnchant = false
+
+-- The entry with this identity on the cursor's level, or nil.
+local function tOnLevel(aIdentity)
+	local tLevel = SkuOptions.currentMenuPosition and SkuOptions.currentMenuPosition.parent
+	for _, tNode in ipairs(tLevel and tLevel.children or {}) do
+		if tNode.skuIdentity == aIdentity then return tNode end
+	end
+	return nil
+end
+
+-- After the macro: if the spell still waits for its target, the game did not take the item.
+local function tEnchantTradeCheck(aRecipeId)
+	gTradeEnchant = true
+	C_Timer.After(0.3, function()
+		local tPopup = (StaticPopup1 and StaticPopup1:IsShown()) == true
+		dprint("enchant trade check", aRecipeId, "targeting=" .. tostring(SpellIsTargeting()), "casting=" .. tostring(UnitCastingInfo("player") ~= nil),
+			"trade=" .. tostring(tTradeOpen()), "professions=" .. tostring(ProfessionsFrame and ProfessionsFrame:IsVisible()), "popup=" .. tostring(tPopup))
+		if SpellIsTargeting() and not tPopup then
+			gTradeEnchant = false
+			tSpeak(L["The item in the trade window was not accepted"])
+		end
+	end)
+end
+
+-- The cast is done: put the cursor on "trade", so that a second Enter accepts. Only if it is still in the target list.
+local function tEnchantTradeDone()
+	gTradeEnchant = false
+	C_Timer.After(0.5, function()
+		if not tTradeOpen() or not SkuOptions:IsMenuOpen() then return end
+		local tNode = tOnLevel("enchanttrade:accept")
+		dprint("enchant trade done", "found=" .. tostring(tNode ~= nil))
+		if not tNode then return end
+		SkuOptions.currentMenuPosition = tNode
+		if tNode.OnEnter then pcall(function() tNode:OnEnter() end) end
+		SkuOptions:VocalizeCurrentMenuName()
+	end)
+end
+
+-- The game's questions (replace the old enchant, item becomes soulbound) take the cursor out of the target list, and
+-- when they close, CheckFrames does not know the way back and lands on the first window ("bags"). So the place is
+-- remembered when a question opens over the list, whether before or after the cast. When it closes, CheckFrames calls
+-- ProfessionsRestoreAfterPopup before it reads the cursor, and then rebuilds and speaks that place.
+-- { node = the entry left, accept = the entry "trade", kids = their level, yes = replace confirmed, till = armed until }
+local gPopupBack
+
+local function tPopupShown()
+	for i = 1, 3 do
+		local tPopup = _G["StaticPopup" .. i]
+		if tPopup and tPopup:IsShown() then return true end
+	end
+	return false
+end
+
+local function tOnPopupShow()
+	if not tTradeOpen() then return end
+	local tAccept = tOnLevel("enchanttrade:accept")
+	if tAccept then
+		local tPos = SkuOptions.currentMenuPosition
+		gPopupBack = { node = tPos, accept = tAccept, kids = tPos.parent.children }
+	elseif gPopupBack then
+		gPopupBack.till = nil	-- a second question right after the first
+	end
+	dprint("enchant trade popup", "remembered=" .. tostring(tAccept ~= nil))
+end
+
+local function tOnPopupHide()
+	if gPopupBack then gPopupBack.till = GetTime() + 3 end
+end
+
+local function tOnReplace()
+	if gPopupBack then gPopupBack.yes = true end
+end
+
+for i = 1, 3 do
+	local tPopup = _G["StaticPopup" .. i]
+	if tPopup then
+		tPopup:HookScript("OnShow", tOnPopupShow)
+		tPopup:HookScript("OnHide", tOnPopupHide)
+	end
+end
+for _, tName in ipairs({ "ReplaceTradeEnchant", "ReplaceEnchant", "ReplaceTradeskillEnchant" }) do
+	if C_Item[tName] then hooksecurefunc(C_Item, tName, tOnReplace) end
+end
+
+function SkuCore:ProfessionsRestoreAfterPopup()
+	local tBack = gPopupBack
+	if not tBack or not tBack.till or tPopupShown() then return end
+	gPopupBack = nil
+	if GetTime() > tBack.till or not tTradeOpen() then return end
+	local tNode = tBack.yes and tBack.accept or tBack.node
+	tNode.parent.children = tBack.kids
+	SkuOptions.currentMenuPosition = tNode
+	dprint("enchant trade popup closed", "yes=" .. tostring(tBack.yes == true), "to=" .. tostring(tNode.name))
+end
+
+local tTradeEventFrame = CreateFrame("Frame")
+tTradeEventFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+tTradeEventFrame:RegisterEvent("TRADE_CLOSED")
+tTradeEventFrame:SetScript("OnEvent", function(_, aEvent)
+	if aEvent == "UNIT_SPELLCAST_SUCCEEDED" then
+		if gTradeEnchant then tEnchantTradeDone() end
+		return
+	end
+	gTradeEnchant, gPopupBack = false, nil
+	-- The trade entries vanish and the player's own items move up to their place; a further Enter would enchant one of
+	-- them. So the cursor goes back to the recipe before the menu is rebuilt.
+	local tPos = SkuOptions.currentMenuPosition
+	if tPos and type(tPos.skuIdentity) == "string" and tPos.skuIdentity:find("^enchanttrade:") and tPos.parent then
+		SkuOptions.currentMenuPosition = tPos.parent
+		if tPos.parent.OnEnter then pcall(function() tPos.parent:OnEnter() end) end
+	end
+end)
+
+-- The entries for the open trade window, on top of the target list. The list follows the trade by itself
+-- (SkuCore:TradeMenuRefresh rebuilds the open window menus on every change of a trade slot); "refresh" is the reserve.
+local function tAddTradeTargets(aChilds, aRecipeId)
+	if not tTradeOpen() then return end
+
+	local tRefresh = L["Refresh window"]
+	aChilds[#aChilds + 1] = tRefresh
+	aChilds[tRefresh] = { frameName = "", RoC = "Child", type = "Button", textFirstLine = tRefresh, textFull = "",
+		noMenuNumbers = true, childs = {}, skuIdentity = "enchanttrade:refresh", actionInPlace = true,
+		func = function()
+			SkuCore:CheckFrames(nil, nil, true)
+			C_Timer.After(0.35, function() SkuOptions:VocalizeCurrentMenuName() end)
+		end }
+
+	local tNode
+	local tName = GetTradeTargetItemInfo(TRADE_ENCHANT_SLOT_ID)
+	if tName then
+		tNode = tTargetActionNode(string.format(L["Trade window: %s from %s"], tName, SkuCore:TradePartnerName()),
+			function() tEnchantTradeCheck(aRecipeId) end)
+		tNode.actionInPlace = true
+		tNode.macrotext = "/stopspelltarget\n/run SkuEnchantTradeStart(" .. aRecipeId .. ")\n/click TradeRecipientItem7ItemButton LeftButton"
+	else
+		local tOther = false
+		for i = 1, TRADE_ENCHANT_SLOT_ID - 1 do
+			if GetTradeTargetItemInfo(i) then tOther = true break end
+		end
+		tNode = tInfoNode(tOther and L["Trade window: the item must be in the slot will not be traded"] or L["Trade window: no item to enchant"])
+	end
+	tNode.skuIdentity = "enchanttrade:item"
+	aChilds[#aChilds + 1] = tNode.textFirstLine
+	aChilds[tNode.textFirstLine] = tNode
+
+	-- the "trade" button of the trade window, so that no window change is needed after enchanting
+	local tAccept = L["TRADE_Accept"]
+	aChilds[#aChilds + 1] = tAccept
+	aChilds[tAccept] = { frameName = "", RoC = "Child", type = "Button", textFirstLine = tAccept, textFull = "",
+		noMenuNumbers = true, childs = {}, skuIdentity = "enchanttrade:accept", actionInPlace = true,
+		func = function()
+			-- accepting now would trade without the enchant
+			if UnitCastingInfo("player") then
+				C_Timer.After(0.35, function() tSpeak(L["The enchant is still being cast"]) end)
+				return
+			end
+			SkuCore:TradeAcceptFromMenu(0.35)
+		end }
+end
+
+-- Target items for enchanting: the trade partner's item, then Blizzard's own list (fitting level and slot, equipped or
+-- in the bags).
 local function tBuildEnchantTargets(aRecipeId)
 	local tChilds, tSeen = {}, {}
+	tAddTradeTargets(tChilds, aRecipeId)
 	for _, tGuid in ipairs(C_TradeSkillUI.GetEnchantItems(aRecipeId, {}) or {}) do
 		local tName = tLinkName(C_Item.GetItemLinkByGUID(tGuid)) or L["wird abgerufen"]
 		local tWhere = L["in bags"]

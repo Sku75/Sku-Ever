@@ -5619,6 +5619,8 @@ function SkuCore:CheckFrames(aForceLocalRoot, aDontClose, aQuiet)
 			local tIdent = nil
 			local tBread = nil
 			local tFirstFrame = nil
+			-- A question answered while enchanting in the trade window: back to the target list instead of "Local".
+			if SkuCore.ProfessionsRestoreAfterPopup then pcall(function() SkuCore:ProfessionsRestoreAfterPopup() end) end
 			if SkuOptions.currentMenuPosition then
 				if SkuOptions.currentMenuPosition.parent then
 					local tTable = SkuOptions.currentMenuPosition.parent
