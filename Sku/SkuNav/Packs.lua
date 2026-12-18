@@ -607,7 +607,7 @@ end
 -- GENERATED (navpack/staging-27-11-neunpc/bauen.py): build again after every data pack or engine update.
 local ENGINE_ONLY_SPAWNS = {
 	[49808] = {{38, 36.5, 48.3}},
-	[205153] = {{10, 4.39, 28.4}},
+	[205153] = {{10, 4.41, 28.34}},
 	[208920] = {{85, 61.8, 52.0}},
 	[211022] = {{1497, 73.4, 33.0}},
 	[214070] = {{1637, 51.4, 64.6}, {1637, 51.6, 64.6}},

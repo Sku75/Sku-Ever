@@ -2,6 +2,30 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.86 (18.12.2026)
+
+### Kurzfassung
+- Behoben: Die Quest „Da ist was im Wasser“ in den Flusslanden zeigt jetzt ein Questziel. Vorher stand in der Zielliste nichts, wo man hinmuss.
+- Das Quest-Datenpaket ist auf dem Stand von QuestieDB 1.1.15 (vorher 1.1.7): 44 Quests mehr, dazu neue NPCs, Objekte und Gegenstände.
+- In den Flusslanden ist das Ziel im Spiel bestätigt. Die übrigen neuen Einträge sind nicht einzeln getestet.
+- Enthält alles aus 0.85.
+
+### Datenpaket Quest-Ziele
+Was: Zu der Quest „Da ist was im Wasser“ fehlte die Quelle des Questgegenstands „Gefüllte Frischwasserphiole“. Das Objekt „Süßwasserschwall“, aus dem man das Wasser nimmt, war im Datenpaket gar nicht enthalten, deshalb hatte Sku kein Ziel. Das Paket enthält jetzt 1872 statt 1828 Quests. Zwölf Einträge sind weggefallen, weil QuestieDB sie inzwischen anders führt, das sind Kräuterobjekte und ein paar Gegenstandsquellen.
+Wie: SkuPacks/DataPack_ForeverQuests.lua, neu aus QuestieDB 1.1.15 gebaut. Die Ersatznummern der bisherigen Objekte bleiben unverändert.
+
+### Nur-Engine-Liste
+Was: Die Position von Ada Gelhardt in der Liste der Engine-Ziele stimmte nicht mehr mit den Wegedaten überein und ist angepasst.
+Wie: SkuNav/Packs.lua.
+
+### Offen
+- Rurik Stoutmantle (Loch Modan), Kommandant Haldrun Forgeheart (Eisenschmiede) und Thordin Coppervein stehen als NPCs in den Daten, haben aber noch kein Engine-Ziel. Dafür fehlen neue Wegedaten.
+
+### Downloads
+- Sku-Ever-0.86.zip, Sku-Ever-Spielordner.zip und SkuPacks.zip sind neu.
+- Die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.85.
+- Nach dem Update genügt Neuladen mit /reload.
+
 ## Sku-Ever 0.85 (17.12.2026)
 
 ### Kurzfassung
