@@ -2,6 +2,23 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.87 (18.12.2026)
+
+### Kurzfassung
+- Neu: Die Taste Strg+T, die den Handel annimmt, nimmt jetzt auch eine wartende Gruppeneinladung an, auch im Kampf. Sku sagt dann „Gruppeneinladung von … angenommen“.
+- Ist ein Handelsfenster offen, gilt weiter der Handel.
+- Eine Einladung mit Rollenwahl (aus dem Gruppensucher) wird so nicht angenommen. Sku sagt „bitte im Menü annehmen“.
+- Nur WoW Forever. Im Spiel noch nicht getestet, Rückmeldungen sind willkommen.
+
+### Strg+T nimmt Gruppeneinladungen an
+Was: Im Kampf ließ sich eine Gruppeneinladung nur über das Menü annehmen. Jetzt reicht dieselbe Taste wie beim Handel, und sie arbeitet auch im Kampf.
+Wie: SkuCore/combatMenuKeys.lua (der Handelsknopf prüft vor dem Handel, ob eine Einladung wartet) und SkuCore/pendingPrompts.lua (neue Funktion AcceptPendingGroupInvite). Sie drückt den Annehmen-Knopf von Blizzards Dialog, oder antwortet direkt, wenn Sku den Dialog versteckt hat.
+
+### Downloads
+- Sku-Ever-0.87.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.86.
+- Nach dem Update genügt Neuladen mit /reload.
+
 ## Sku-Ever 0.86 (18.12.2026)
 
 ### Kurzfassung

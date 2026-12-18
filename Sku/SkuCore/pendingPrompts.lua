@@ -210,6 +210,47 @@ function SkuCore.EnsureRoleInviteHooks()
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
+-- Accept the waiting group invite with one key (Ctrl+T, the trade-accept key; called from its PostClick in
+-- SkuCore/combatMenuKeys.lua, which also runs in combat). Forever only. AcceptGroup() is not a protected function
+-- (Blizzard's own PARTY_INVITE dialog calls it from a normal button click, also in combat).
+-- Returns true when it handled the key. An invite with roles (window LFGInvitePopup) needs a role pick and stays in the menu.
+---------------------------------------------------------------------------------------------------------------------------------------
+function SkuCore:AcceptPendingGroupInvite()
+	if not (Sku and Sku.isForever) then return false end
+	local t = SkuCore.pendingGroupInvite
+	if type(t) ~= "table" or not t.name or GetTime() >= (t.expiresAt or 0) then return false end
+	local tSay = function(aText)
+		pcall(function() SkuOptions.Voice:OutputStringBTtts(aText, true, true, 0.2, nil, nil, nil, 2) end)
+	end
+	if t.roleWindow then
+		tSay(Sku.deEn("Die Einladung braucht eine Rollenwahl, bitte im Menü annehmen.", "This invite needs a role, please accept it in the menu.", "Cette invitation demande un rôle, acceptez-la dans le menu."))
+		return true
+	end
+	local tName = t.name
+	local tDone = Sku.deEn("Gruppeneinladung von " .. tName .. " angenommen", "Group invite from " .. tName .. " accepted", "Invitation de groupe de " .. tName .. " acceptée")
+	-- dialog on screen: its own Accept button (OnAccept sets inviteAccepted, so hiding it later does not decline)
+	for i = 1, 4 do
+		local p = _G["StaticPopup" .. i]
+		if p and p:IsShown() and tostring(p.which or "") == "PARTY_INVITE" and p.button1 then
+			if pcall(function() p.button1:Click("LeftButton") end) then
+				SkuCore.pendingGroupInvite = nil
+				tSay(tDone)
+				return true
+			end
+		end
+	end
+	-- dialog hidden by Sku (the invite is still waiting server-side): answer directly
+	local ok = pcall(AcceptGroup)
+	SkuCore.pendingGroupInvite = nil
+	if ok then
+		tSay(tDone)
+	else
+		tSay(Sku.deEn("Einladung annehmen ging nicht", "Could not accept the invite", "Impossible d'accepter l'invitation"))
+	end
+	return true
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
 -- Descriptors. `active` = still live per the game's own state; `popups` = dialog keys
 -- that render the same thing (suppress while any is visible); `label` = the spoken
 -- headline; `showDialog` = put Blizzard's own dialog back on screen. StaticPopup_Show /

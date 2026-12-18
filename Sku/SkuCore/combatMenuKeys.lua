@@ -963,6 +963,14 @@ function SkuCore:UpdateTradeAcceptBinding()
       -- insecure and runs right after, so this is where the key gets a voice.
       btn:SetScript("PostClick", function()
          local tTradeFrame = _G["TradeFrame"]
+         -- no trade window open and a group invite waiting: the same key accepts the invite (Forever, also in combat)
+         if not (tTradeFrame and tTradeFrame:IsVisible()) and SkuCore.AcceptPendingGroupInvite then
+            local tOk, tDone = pcall(function() return SkuCore:AcceptPendingGroupInvite() end)
+            if tOk and tDone then
+               if SkuLogCombat then SkuLogCombat("tradeAccept", "key accepted group invite combat=" .. (tInCombat() and 1 or 0)) end
+               return
+            end
+         end
          local tTradeButton = _G["TradeFrameTradeButton"]
          local tSecure = (SkuCore._tSecureTradePending == true) and true or false
          if SkuLogCombat then
