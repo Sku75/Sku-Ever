@@ -2,6 +2,23 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.89 (18.12.2026)
+
+### Kurzfassung
+- Auktionshaus: Preise mit Kupfer werden genau so eingestellt, wie du sie eintippst. Bisher rundete Sku jeden Preis still auf ganze Silber, mindestens 1 Silber; aus „2s 30k“ wurden 2 Silber, aus „50k“ 1 Silber.
+- Gilt für Sofortkaufpreis, Preis pro Stück, Startgebot, den übernommenen Marktpreis und für eingetippte Gebote beim Kaufen.
+- Nur WoW Forever. Abgesprochen mit gitana83.
+
+### Kupfer im Auktionshaus
+Was: Seit 0.38 rundete Sku jeden eingetippten Preis auf ganze Silber, weil damals eine Auktion mit Kupfer (97 und 99 Kupfer) ohne Antwort verschwand und das Auktionshaus danach bis zum nächsten Anmelden hing. Am 18.12.2026 wurden Auktionen mit Kupfer erneut eingestellt: 1 Silber 5 Kupfer bei einem Gegenstand und bei einem Handelsgut, außerdem 25 Kupfer. Alle wurden angenommen, das Auktionshaus blieb frei. Das Beispiel in der Ansage, „12g 5s 3k“, stimmt jetzt. Nebenbei behoben: Ein richtig getipptes Gebot konnte durch das Runden unter dem Mindestgebot landen, und Sku sagte „Das Gebot ist zu niedrig“.
+Wie: SkuCore/auctionHouseForever.lua. Die Funktion tSilverOnly ist mit allen Aufrufen entfernt. Beim Gesamtpreis für mehrere Stück wird je Stück auf ganzes Kupfer gerundet, deshalb kann der Gesamtpreis etwas vom eingetippten abweichen; Sku sagt den tatsächlichen an. Nicht eigens getestet: 97 und 99 Kupfer, Gebote mit Kupfer und der Gesamtpreis.
+
+### Downloads
+- Sku-Ever-0.89.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.88.
+- Der Installer bringt neuere Fassungen von AtlasLoot Continued mit: 13129 für WoW Forever, 13128 für Anniversary, 13126 für Classic Era.
+- Nach dem Update WoW neu starten, damit auch die neue AtlasLoot-Fassung sicher ganz geladen wird. Für Sku allein genügt /reload.
+
 ## Sku-Ever 0.88 (18.12.2026)
 
 ### Kurzfassung

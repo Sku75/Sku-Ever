@@ -112,27 +112,19 @@ end
 local function tNumberTimes(aNum, aMult)
 	local tInt, tFrac = aNum:match("^(%d+)%.?(%d*)$")
 	if not tInt then return nil end
+	-- Trailing zeros change nothing but would make 10 ^ #tFrac and the fraction inexact for long inputs.
+	tFrac = tFrac:gsub("0+$", "")
 	local tScale = 10 ^ #tFrac
 	local tFracCopper = (tonumber(tFrac) or 0) * aMult
 	if tFracCopper % tScale ~= 0 then return nil end
 	return tonumber(tInt) * aMult + tFracCopper / tScale
 end
 
--- 16.11.2026: the WoW: Forever auction house takes prices in whole silver only, although
--- C_AuctionHouse.SupportsCopperValues() says true there. A post with copper in the price (tested: 99 and 97 copper)
--- is dropped by the server without any answer, and the throttled message system then stays busy until the next login,
--- so every later post and search waits ("please wait a moment"). Posted for 1 silver, the same item went through.
--- So every price is rounded to whole silver here, at least 1 silver, whatever that function says. (This file only
--- runs on WoW: Forever.)
-local function tSilverOnly(aCopper)
-	if not aCopper or aCopper <= 0 then return aCopper end
-	return math.max(COPPER_PER_SILVER, math.floor(aCopper / COPPER_PER_SILVER + 0.5) * COPPER_PER_SILVER)
-end
-
 -- Money typed by the player, in copper; nil = not understood. A bare number is gold ("75", "1.5" = 1 gold
 -- 50 silver). Otherwise number+unit groups: "12g 5s 3k", "1,5 g", "2 gold 50 silver". "." and "," are decimal
 -- marks. Refused: a number without its unit ("2g50", "12 gold 5"), a unit given twice, exponents ("1e3"),
--- fractions of a copper, zero. The amount is rounded to whole silver (tSilverOnly).
+-- fractions of a copper, zero. Copper is kept as typed (the whole-silver rounding of 0.38 was removed in 0.89 after
+-- posts with copper went through, 18.12.2026).
 local function tParseMoney(aText)
 	local tS = aText:lower():gsub(",", "."):match("^%s*(.-)%s*$")
 	local tTotal
@@ -152,7 +144,7 @@ local function tParseMoney(aText)
 		end
 	end
 	if not tTotal or tTotal <= 0 then return nil end
-	return tSilverOnly(tTotal)
+	return tTotal
 end
 
 -- A whole number of pieces, at least 1; nil = not understood.
@@ -1562,8 +1554,6 @@ function AHF:PostDraft()
 		tPostNote(gSell.name..": "..L["Confirmed, posting"])
 		return
 	end
-	-- Safety net for drafts made before the rounding at input (see tSilverOnly).
-	gSell.buyout, gSell.bid = tSilverOnly(gSell.buyout), tSilverOnly(gSell.bid)
 	-- Blizzard's CanPostItem: an item needs a starting bid or a buyout, a commodity its unit price (it has no bid).
 	if not gSell.buyout and not gSell.bid then
 		tPostNote(L["Set a price first"])
@@ -1607,6 +1597,12 @@ function AHF:PostDraft()
 	end
 end
 
+-- Price per piece from a total for aQuantity pieces, in whole copper, at least 1 copper. The total can then differ a
+-- little from the typed one (25 copper for 10 pieces: 3 each, 30 in all); the total label says the real one.
+local function tPricePerPiece(aTotal, aQuantity)
+	return math.max(1, math.floor(aTotal / aQuantity + 0.5))
+end
+
 local function tBuildSellItemChildren(aParent)
 	aParent.children = {}
 	local tLeaves = {}
@@ -1625,12 +1621,12 @@ local function tBuildSellItemChildren(aParent)
 	end)
 	tLeaves.price = tSettingLeaf(aParent, tPriceLabel(), function()
 		tAskSell(L["Enter price, for example 12g 5s 3k"], tParseMoney, L["Price not understood"], function(aCopper)
-			gSell.buyout = tSilverOnly(aCopper)
+			gSell.buyout = aCopper
 		end)
 	end)
 	tLeaves.market = tSettingLeaf(aParent, tMarketLabel(), function()
 		if gSell.marketState == "done" and gSell.marketLowest then
-			gSell.buyout = tSilverOnly(gSell.marketLowest)
+			gSell.buyout = gSell.marketLowest
 			tDraftChanged()
 			return
 		end
@@ -1640,16 +1636,14 @@ local function tBuildSellItemChildren(aParent)
 	if gSell.maxQuantity > 1 then
 		tLeaves.total = tSettingLeaf(aParent, tTotalLabel(), function()
 			tAskSell(L["Enter the total price for the chosen quantity, for example 5g"], tParseMoney, L["Price not understood"], function(aTotal)
-				local tPer = math.max(1, math.floor(aTotal / (gSell.quantity or 1) + 0.5))
-				tPer = tSilverOnly(tPer)
-				gSell.buyout = tPer
+				gSell.buyout = tPricePerPiece(aTotal, gSell.quantity or 1)
 			end)
 		end)
 	end
 	if not gSell.isCommodity then
 		tLeaves.bid = tSettingLeaf(aParent, tBidLabel(), function()
 			tAskSell(L["Enter starting bid, or 0 to clear"], tParseBid, L["Amount not understood"], function(aCopper)
-				gSell.bid = aCopper > 0 and tSilverOnly(aCopper) or nil
+				gSell.bid = aCopper > 0 and aCopper or nil
 			end)
 		end)
 	end
