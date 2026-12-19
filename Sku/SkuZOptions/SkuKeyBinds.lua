@@ -235,6 +235,8 @@ if Sku.isForever then
    for x = 1, 3 do
       SkuOptions.skuDefaultKeyBindings["SKU_KEY_QUICKWP"..x.."ROUTE"] = {key = "ALT-SHIFT-F"..(x + 4), object = "SkuNav", func = "CreateSkuNavMain",}
    end
+   -- back to the route before the detour (SkuNav/Detour.lua)
+   SkuOptions.skuDefaultKeyBindings["SKU_KEY_RESUMEROUTE"] = {key = "ALT-SHIFT-F8", object = "SkuNav", func = "CreateSkuNavMain",}
 end
 -- Default keys for the first five Sku focus slots (numeric keypad). The bare key
 -- CALLS the focus (FOCUSGET), CTRL + the same key SETS/captures it (FOCUSSET), so a

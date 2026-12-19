@@ -2131,7 +2131,8 @@ function Engine:PrepareFollow(aTarget)
 	-- kept for "reverse route" (see above); the heights of the points are kept too (floor of the running route, PlayerHeight)
 	local tKeep = {}
 	for i, p in ipairs(pts) do tKeep[i] = {p[1], p[2]} end
-	self.lastRoute = {pts = tKeep, zs = tZs}
+	-- the name of the target too, for the way back after a detour (Detour.lua); a reversed route has none
+	self.lastRoute = {pts = tKeep, zs = tZs, name = aTarget.name ~= "Engine" and aTarget.name or nil}
 	tHookReverse()
 	tStartTracking()
 	if not aTarget.points and self.lastSafeDetour and self.lastSafeDetour >= 1 then
@@ -2153,7 +2154,7 @@ local tJobFrame
 
 function Engine:CancelBackground()
 	if not self.job then return end
-	self.job = nil
+	self.job, self.jobRoute = nil, nil
 	if tJobFrame then tJobFrame:SetScript("OnUpdate", nil) end
 	local N = tNet()
 	if N.SetSafety then N.SetSafety(0) end   -- the dropped search may have left the safe routes switched on
@@ -2168,6 +2169,7 @@ function Engine:InBackground(fn, aDone)
 	if not (N.Job and CreateFrame and debugprofilestop) then return aDone(fn()) end
 	local tJob = N.Job(fn)
 	self.job = tJob
+	self.jobRoute = SkuNav:RunningRoute()   -- it runs on until the new route is there
 	local function tStep(aBudget)
 		local tFinished, tResult, tError = tJob:Step(aBudget, debugprofilestop)
 		if not tFinished then return false end
@@ -2211,14 +2213,21 @@ end
 
 -- a pending route is dropped when the player ends following or selects a waypoint in the meantime
 if Sku.isForever and SkuNav.EndFollowingWpOrRt and SkuNav.SelectWP then
-	local tSkuEnd, tSkuSelect = SkuNav.EndFollowingWpOrRt, SkuNav.SelectWP
+	local tSkuEnd, tSkuSelect, tSkuCancel = SkuNav.EndFollowingWpOrRt, SkuNav.SelectWP, SkuNav.CancelNavigationSilent
 	SkuNav.EndFollowingWpOrRt = function(self, ...)
 		Engine:CancelBackground()
 		return tSkuEnd(self, ...)
 	end
 	SkuNav.SelectWP = function(self, aWpName, ...)
-		if aWpName and aWpName ~= "" then Engine:CancelBackground() end
+		-- the next point of the route that was running when the computation started is no new choice (19.12.2026: it silently dropped the
+		-- route keys of the quick waypoints when they were pressed while walking)
+		if aWpName and aWpName ~= "" and not (Engine.jobRoute and SkuNav:RunningRoute() == Engine.jobRoute) then Engine:CancelBackground() end
 		return tSkuSelect(self, aWpName, ...)
+	end
+	SkuNav.CancelNavigationSilent = function(self, ...)
+		local tPending = Engine.job ~= nil
+		Engine:CancelBackground()
+		return tSkuCancel(self, ...) or tPending
 	end
 end
 
@@ -2320,14 +2329,19 @@ if Sku.isForever and C_Timer and C_Timer.NewTicker then
 end
 
 -- [Forever, 12.12.2026] a route to a point without a picked floor: where the player's floor is unclear every floor at the player
--- is tried, the shortest route wins (used by the corpse run and by the route keys of the quick waypoints)
-local function tAnyFloorRoute(x, y)
-	local pts, why, len, zs = Engine:Route(x, y, nil, nil)
+-- is tried, the shortest route wins. The last point is the target itself. Used by the corpse run, the route keys of the quick
+-- waypoints and the way back after a detour.
+function Engine.AnyFloorRoute(x, y, aName, aTargetZ)
+	local pts, why, len, zs = Engine:Route(x, y, nil, aName, aTargetZ)
 	if not pts and why == "height_unknown" then
 		for _, z in ipairs(Engine:FloorChoices() or {}) do
-			local p2, _, l2, z2 = Engine:Route(x, y, type(z) == "table" and z.z or z, nil)
+			local p2, _, l2, z2 = Engine:Route(x, y, type(z) == "table" and z.z or z, aName, aTargetZ)
 			if p2 and (not len or l2 < len) then pts, len, zs = p2, l2, z2 end
 		end
+	end
+	if pts then
+		pts[#pts + 1] = {x, y}
+		if zs then zs[#pts] = zs[#pts - 1] end
 	end
 	return pts, why, len, zs
 end
@@ -2346,23 +2360,22 @@ if Sku.isForever then
 			return
 		end
 		local x, y = wp.worldX, wp.worldY
+		SkuNav:RememberBeforeDetour()
 		if math.sqrt((x - px) ^ 2 + (y - py) ^ 2) < DIRECT_YD then
 			SkuNav:EndFollowingWpOrRt()
-			SkuNav:SelectWP(tName)
+			SkuNav:StartAsDetour(function() SkuNav:SelectWP(tName) end)
 			return
 		end
 		if Engine:PlayerInZone() and Engine:PointInZone(x, y) then
 			Engine:InBackground(function()
-				local pts, why, len, zs = tAnyFloorRoute(x, y)
+				local pts, why, len, zs = Engine.AnyFloorRoute(x, y)
 				return {pts = pts, why = why, len = len, zs = zs}
 			end, function(aResult)
 			local pts, why, len, zs
 			if aResult then pts, why, len, zs = aResult.pts, aResult.why, aResult.len, aResult.zs end
 			if pts then
-				pts[#pts + 1] = {x, y}   -- the last point is the waypoint itself
-				if zs then zs[#pts] = zs[#pts - 1] end
 				tLog("quick waypoint route", aNumber, "length", math.floor(len or 0), "points", #pts)
-				SkuNav.RouteFollowOnAction({name = tName}, {engineTarget = {points = pts, zs = zs}}, tName)
+				SkuNav:StartAsDetour(function() SkuNav.RouteFollowOnAction({name = tName}, {engineTarget = {points = pts, zs = zs}}, tName) end)
 				return
 			end
 			tLog("quick waypoint route: no engine route", tostring(why))
@@ -2375,7 +2388,7 @@ if Sku.isForever then
 
 	function SkuNav:CloseRouteToQuickWP(tName)
 		SkuNav:EndFollowingWpOrRt()
-		if SkuNav:StartCloseRouteToWaypoint(tName) then
+		if SkuNav:StartAsDetour(function() return SkuNav:StartCloseRouteToWaypoint(tName) end) then
 			SkuOptions.Voice:OutputStringBTtts(L["Metaroute folgen gestartet"], false, true, 0.2)
 			SkuDispatcher:TriggerSkuEvent("SKU_CLOSEROUTE_STARTED")
 		else
@@ -2416,13 +2429,11 @@ if Sku.isForever and SkuNav.ProcessPlayerDead then
 		local px, py = UnitPosition("player")
 		if not (wp and wp.worldX and type(px) == "number" and Engine:Available()) then return r end
 		if math.sqrt((wp.worldX - px) ^ 2 + (wp.worldY - py) ^ 2) < CORPSE_MIN then return r end
-		local pts, why, len, zs = tAnyFloorRoute(wp.worldX, wp.worldY)
+		local pts, why, len, zs = Engine.AnyFloorRoute(wp.worldX, wp.worldY)
 		if not pts then
 			tLog("corpse run: no route", tostring(why))
 			return r
 		end
-		pts[#pts + 1] = {wp.worldX, wp.worldY}   -- the last point is the corpse itself
-		if zs then zs[#pts] = zs[#pts - 1] end
 		tLog("corpse run", "length", math.floor(len or 0), "points", #pts)
 		-- RouteFollowOnAction is the select action of a menu entry: it is called with the entry as self (Options.lua reads self.name)
 		SkuNav.RouteFollowOnAction({name = tQuick}, {engineTarget = {points = pts, zs = zs}}, tQuick)

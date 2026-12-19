@@ -3468,6 +3468,7 @@ function SkuNav:CreateSkuNavMain()
 		-- each key. Only the const names changed in v43.0; see SkuZOptions/Core.lua.
 
 		if SkuOptions:SkuKeyBindsMatchKey(a, "SKU_KEY_QUICKWP1") then
+			if SkuNav.RememberBeforeDetour then SkuNav:RememberBeforeDetour() end
 			SkuNav:EndFollowingWpOrRt()
 			SkuNav:SelectWP(L["Quick waypoint"]..";1")
 		end
@@ -3475,6 +3476,7 @@ function SkuNav:CreateSkuNavMain()
 			SkuNav:UpdateQuickWP(L["Quick waypoint"]..";1")
 		end
 		if SkuOptions:SkuKeyBindsMatchKey(a, "SKU_KEY_QUICKWP2") then
+			if SkuNav.RememberBeforeDetour then SkuNav:RememberBeforeDetour() end
 			SkuNav:EndFollowingWpOrRt()
 			SkuNav:SelectWP(L["Quick waypoint"]..";2")
 		end
@@ -3482,6 +3484,7 @@ function SkuNav:CreateSkuNavMain()
 			SkuNav:UpdateQuickWP(L["Quick waypoint"]..";2")
 		end
 		if SkuOptions:SkuKeyBindsMatchKey(a, "SKU_KEY_QUICKWP3") then
+			if SkuNav.RememberBeforeDetour then SkuNav:RememberBeforeDetour() end
 			SkuNav:EndFollowingWpOrRt()
 			SkuNav:SelectWP(L["Quick waypoint"]..";3")
 		end
@@ -3501,6 +3504,9 @@ function SkuNav:CreateSkuNavMain()
 					SkuNav:StartRouteToQuickWP(x)
 				end
 			end
+		end
+		if SkuNav.ResumeBeforeDetour and SkuOptions:SkuKeyBindsMatchKey(a, "SKU_KEY_RESUMEROUTE") then
+			SkuNav:ResumeBeforeDetour()
 		end
 		
 	end)
@@ -3540,6 +3546,7 @@ function SkuNav:CreateSkuNavMain()
 		for x = 1, 3 do
 			tBindNavKey("SKU_KEY_QUICKWP"..x.."ROUTE")
 		end
+		tBindNavKey("SKU_KEY_RESUMEROUTE")
 	end
 end
 
@@ -3956,6 +3963,16 @@ function SkuNav:BackupFollowState()
 	end
 end
 
+-- The route that is being followed: its metapath table (the identity of the route: every start makes a new one) and the entry with
+-- pathWps. nil without a route, also while a menu has overwritten the fields (see BackupFollowState).
+function SkuNav:RunningRoute()
+	local tS = SkuSettings:Sub("SkuNav")
+	if tS.metapathFollowing ~= true then return nil end
+	local tMetapaths, tTarget = tS.metapathFollowingMetapaths, tS.metapathFollowingTarget
+	if not (tTarget and tMetapaths and tMetapaths[tTarget] and tMetapaths[tTarget].pathWps) then return nil end
+	return tMetapaths, tMetapaths[tTarget]
+end
+
 function SkuNav:EndFollowingWpOrRt()
 	if SkuNav:GetWaypointData2(SkuSettings:Sub("SkuNav").selectedWaypoint) then
 		if SkuSettings:Sub("SkuNav").selectedWaypoint ~= "" then
@@ -4132,7 +4149,10 @@ function SkuNav:StartCloseRouteToWaypoint(aTargetWpName, aMaxDistanceToTargetWp)
 
 	tNavS.metapathFollowingMetapaths[#tNavS.metapathFollowingMetapaths + 1] = tNavS.metapathFollowingEndTarget
 	tNavS.metapathFollowingMetapaths[tNavS.metapathFollowingEndTarget] = tPath
-	table.insert(tPath.pathWps, tNavS.metapathFollowingEndTarget)
+	-- a target that is itself part of the link network stands at the end of the path already
+	if tPath.pathWps[#tPath.pathWps] ~= tNavS.metapathFollowingEndTarget then
+		table.insert(tPath.pathWps, tNavS.metapathFollowingEndTarget)
+	end
 	tNavS.metapathFollowingTarget = tNavS.metapathFollowingEndTarget
 
 	local tBaseName = SkuNav:StripBaseNameFromWaypointName(tNavS.metapathFollowingTarget)
@@ -4697,6 +4717,7 @@ function SkuNav:PLAYER_ENTERING_WORLD(aEvent, aIsInitialLogin, aIsReloadingUi)
 	SkuSettings:Sub("SkuNav").routeRecording = false
 
 	SkuNav:SelectWP("", true)
+	if SkuNav.ForgetBeforeDetour then SkuNav:ForgetBeforeDetour() end
 
 	SkuNav:ClearWaypointsTemporary(true)
 

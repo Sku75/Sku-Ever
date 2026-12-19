@@ -2031,7 +2031,10 @@ local function tNewFinds(aFinds, aRead)
    return rNew
 end
 
-local function tAnnounce(aFinds)
+-- aWithTone: the automatic check plays a tone first (aura sound "Hinweis 11", 0.5 s) and says the finds when it is over. Tones and the
+-- Blizzard voice have queues of their own: without the wait the tone would cover the name.
+local FIND_TONE, FIND_TONE_SECONDS = "sound-notification11", 0.5
+local function tAnnounce(aFinds, aWithTone)
    -- [Forever, 15.12.2026] The quick waypoint that is being followed is never given to another find (its target and beacon would
    -- jump away from the walker): the finds go to the free ones. A find that lies on the followed waypoint keeps that one. Finds
    -- without a free waypoint are not said now; they are new again at the next check.
@@ -2059,7 +2062,16 @@ local function tAnnounce(aFinds)
       tParts[#tParts + 1] = f.name .. " " .. L["Quick waypoint"] .. " " .. p.slot .. " " .. SkuNav.Geo:GetDirectionToAsString(f.x, f.y) .. " " .. math.floor(f.dist) .. " " .. L["Meter"]
    end
    -- engine = 2: Blizzard TTS. Without it the line goes to the recorded-audio voice, which has no resource names.
-   pcall(function() SkuOptions.Voice:OutputStringBTtts(table.concat(tParts, ", "), { overwrite = false, wait = true, length = 0.2, engine = 2 }) end)
+   local function tSpeak()
+      pcall(function() SkuOptions.Voice:OutputStringBTtts(table.concat(tParts, ", "), { overwrite = false, wait = true, length = 0.2, engine = 2 }) end)
+   end
+   if aWithTone and SkuSettings:Sub("SkuCore").ressourceScanning.gatherSound ~= false then
+      -- auraSound: does not wait for speech
+      pcall(function() SkuOptions.Voice:OutputString(FIND_TONE, { overwrite = false, wait = true, length = FIND_TONE_SECONDS, doNotOverwrite = true, auraSound = true }) end)
+      C_Timer.After(FIND_TONE_SECONDS, tSpeak)
+   else
+      tSpeak()
+   end
    pcall(function()
       local tAreaId = SkuNav.Geo:GetCurrentAreaId()
       local tContinentId = select(3, SkuNav.Geo:GetAreaData(tAreaId)) or -1
@@ -2196,7 +2208,7 @@ function MinimapScanner:GatherWatchCheck(aOnResult)
       if #tFinds > 0 then
          tWatchLog("hit", "first find: " .. tText .. " dist=" .. math.floor(tFinds[1].dist))
       end
-      if #tNew > 0 then tAnnounce(tNew) end
+      if #tNew > 0 then tAnnounce(tNew, not aOnResult) end
       if aOnResult then pcall(aOnResult, #tFinds) end
    end
 

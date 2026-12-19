@@ -2,6 +2,34 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.93 (19.12.2026)
+
+### Kurzfassung
+- Neu: Alt+Umschalt+F8 bringt dich nach einem Abstecher auf die vorherige Route zurück. Beispiel: Du läufst zu einem Questziel, gehst mit Alt+Umschalt+F5 zu einem Kupfervorkommen, baust es ab und drückst Alt+Umschalt+F8.
+- Neu: Vor der automatischen Ansage einer Fundstelle kommt ein Ton (Aurasound „Hinweis 11“). Ausschalten: Einstellungen > Scan > Ressourcen Scan > „Ton bei Fundstellen“.
+- Behoben: Alt+Umschalt+F5 bis F7 blieben manchmal ohne Wirkung, wenn man beim Drücken weiterlief.
+- Nach dem Update WoW ganz beenden und neu starten. /reload genügt diesmal nicht.
+- Nur WoW Forever. Enthält alles aus 0.92.
+
+### Zurück zur vorherigen Route
+Was: Wege zu den Schnellwegpunkten 1 bis 3 (Alt+Umschalt+F5 bis F7 als Route, Umschalt+F5 bis F7 nur mit Signal) gelten als Abstecher. Sku merkt sich, was vor dem ersten Abstecher lief; weitere Abstecher ändern daran nichts. Alt+Umschalt+F8 berechnet den Weg von deinem Standort zum alten Ziel neu, auch mitten im Abstecher. Vorher lief eine Route, ein einzelner Wegpunkt, eine Sammelroute oder eine Einheiten-Route: alles wird wieder aufgenommen. Ist nichts gemerkt, sagt Sku „Keine vorherige Route“. Vergessen wird die Route, wenn du selbst eine andere Route oder einen anderen Wegpunkt startest, nach der Rückkehr, bei jedem Ladebildschirm und bei /reload. Die Taste steht in den Tastenbelegungen unter „Schnellwegpunkte“.
+Wie: Neue Datei SkuNav/Detour.lua, dazu SkuNav/EngineRoute.lua und SkuNav/Core.lua. Gemerkt werden Name und Koordinaten des Ziels, weil die Wegpunkte einer berechneten Route beim Beenden gelöscht werden.
+Grenzen: Auch ein selbst gesetzter Schnellwegpunkt 1 bis 3 gilt als Abstecher und wird nicht gemerkt. Im Spiel getestet ist die Rückkehr zu einer Route aus Skus Wegenetz nach mehreren Abstechern. Noch nicht im Spiel getestet: Rückkehr zu einer Engine-Route, zu einem einzelnen Wegpunkt, zu Sammelrouten und Einheiten-Routen.
+
+### Ton bei Fundstellen
+Was: Der Ton kommt einmal je Ansage, die Ansage folgt eine halbe Sekunde später. Beim Ressourcen-Scan per Taste kommt kein Ton. Standardmäßig an.
+Wie: SkuCore/minimapScanner.lua, Schalter in SkuCore/Options.lua.
+Grenzen: Die Suche meldet manchmal ein Vorkommen wenige Meter neben dir, das es nicht mehr gibt, zum Beispiel direkt nach dem Abbauen. Das war schon vorher so.
+
+### Routen zu den Schnellwegpunkten
+Was: Erreichte man den nächsten Punkt der laufenden Route, während Sku den neuen Weg noch berechnete, verwarf Sku die Berechnung ohne Ansage. Umschalt+F12 bricht jetzt auch eine Route ab, die noch berechnet wird.
+Wie: SkuNav/EngineRoute.lua.
+
+### Downloads
+- Sku-Ever-0.93.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.92.
+- Nach dem Update WoW neu starten, weil eine neue Datei dazugekommen ist. Wer nur /reload macht, bekommt bei Alt+Umschalt+F5 bis F7 einen Fehler.
+
 ## Sku-Ever 0.92 (19.12.2026)
 
 ### Kurzfassung

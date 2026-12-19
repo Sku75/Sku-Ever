@@ -675,6 +675,11 @@ function GatherRoute:IsActive()
    return gActive == true
 end
 
+-- The node the route leads to, and whether the player stands at it (SkuNav/Detour.lua).
+function GatherRoute:CurrentTarget()
+   if gActive then return gTarget, gNodeState == "arrived" end
+end
+
 ---------------------------------------------------------------------------------------------------------------------------------------
 -- The scan result hook. Called from MinimapScanner:MinimapScanFastStop for EVERY
 -- scan, ambient or ours, with the raw matched name (or nil for "nothing found").

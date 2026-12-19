@@ -188,6 +188,12 @@ SkuCore.options = {
 					desc = "",
 					type = "toggle",
 				},
+				gatherSound = {
+					order = 7,
+					name = Sku.deEn("Ton bei Fundstellen", "Sound for known nodes", "Son pour les gisements connus"),
+					desc = "",
+					type = "toggle",
+				},
 			},
 		},
 		readAllTooltips = {
@@ -641,6 +647,7 @@ SkuCore.defaults = {
 		scanAccuracyS = 3,
 		notifyOnRessources = false,
 		autoGatherCheck = true,
+		gatherSound = true,
 	},
 	classes = {
 		hunter = {
@@ -715,6 +722,7 @@ SkuSettings:Register("SkuCore", {
 	["ressourceScanning.scanAccuracyS"]           = { scope = "profile", default = 3, type = "number" },
 	["ressourceScanning.notifyOnRessources"]      = { scope = "profile", default = false, type = "boolean" },
 	["ressourceScanning.autoGatherCheck"]         = { scope = "profile", default = true,  type = "boolean" },
+	["ressourceScanning.gatherSound"]             = { scope = "profile", default = true,  type = "boolean" },
 	["readAllTooltips"]                           = { scope = "profile", default = false, type = "boolean" },
 	["interactMove"]                              = { scope = "profile", default = true, type = "boolean" },
 	-- Combat menu accessibility: open/read/navigate the Sku menu, bags, character sheet
@@ -3246,6 +3254,7 @@ function SkuCore:MenuBuilder(aParentEntry)
 					for x = 1, 3 do
 						table.insert(tGroup.members, "SKU_KEY_QUICKWP"..x.."ROUTE")
 					end
+					table.insert(tGroup.members, "SKU_KEY_RESUMEROUTE")
 				end
 			end
 		end
