@@ -145,7 +145,7 @@ local function CreateControlFrame()
                   tFound = true
                elseif TurnToUnit.gameMarker and GetRaidTargetIndex("mouseover") and TurnToUnit.gameMarker == GetRaidTargetIndex("mouseover") then
                   tFound = true
-               elseif TurnToUnit.skuMarker and SkuCore.aqCombat:aqCombatGetSkuRaidTarget(UnitGUID("mouseover")) == TurnToUnit.skuMarker then
+               elseif TurnToUnit.skuMarker and SkuCore.aqCombat:aqCombatGetSkuRaidTarget(SkuCore.aqCombat:aqCombatUnitKey("mouseover")) == TurnToUnit.skuMarker then
                   tFound = true
                end      
                if tFound == true then
@@ -199,7 +199,7 @@ function TurnToUnit:TurnToUnit_UPDATE_MOUSEOVER_UNIT(aEvent)
                tFound = true
             end
             if TurnToUnit.skuMarker then
-               if SkuCore.aqCombat:aqCombatGetSkuRaidTarget(UnitGUID("mouseover")) == TurnToUnit.skuMarker then
+               if SkuCore.aqCombat:aqCombatGetSkuRaidTarget(SkuCore.aqCombat:aqCombatUnitKey("mouseover")) == TurnToUnit.skuMarker then
                   tFound = true
                end
             end      
@@ -235,7 +235,7 @@ function TurnToUnit:TurnToUnit_NAME_PLATE_UNIT_ADDED(aEvent, aNameplateId)
       end
 
       if TurnToUnit.skuMarker then
-         if SkuCore.aqCombat:aqCombatGetSkuRaidTarget(UnitGUID(aNameplateId)) == TurnToUnit.skuMarker then
+         if SkuCore.aqCombat:aqCombatGetSkuRaidTarget(SkuCore.aqCombat:aqCombatUnitKey(aNameplateId)) == TurnToUnit.skuMarker then
             tFound = true
          end
       end      
@@ -263,9 +263,8 @@ local function ResolveTurnUnit(aUnitId, aGameMarker, aSkuMarker)
    local function tMatches(aCandidate)
       if not aCandidate or not UnitExists(aCandidate) then return false end
       if aGameMarker and GetRaidTargetIndex(aCandidate) == aGameMarker then return true end
-      if aSkuMarker and UnitGUID(aCandidate) and SkuCore.aqCombat and SkuCore.aqCombat.aqCombatGetSkuRaidTarget then
-         local tOk, tMarker = pcall(SkuCore.aqCombat.aqCombatGetSkuRaidTarget, SkuCore.aqCombat, UnitGUID(aCandidate))
-         if tOk and tMarker == aSkuMarker then return true end
+      if aSkuMarker and SkuCore.aqCombat and SkuCore.aqCombat.aqCombatGetSkuRaidTarget then
+         if SkuCore.aqCombat:aqCombatGetSkuRaidTarget(SkuCore.aqCombat:aqCombatUnitKey(aCandidate)) == aSkuMarker then return true end
       end
       return false
    end

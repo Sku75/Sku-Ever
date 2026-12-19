@@ -1363,9 +1363,9 @@ function aqCombat:aqCombatOnInitialize()
       hooksecurefunc("SetRaidTarget", function(aUnit, aIconIndex)
          if not aqCombat:IsEnabled() then return end
          if aIconIndex == 0 then
-            local tGUID = Sku.SafeGUID(aUnit)
-            if tGUID then
-               aqCombat:aqCombatSetSkuRaidTarget(tGUID)
+            local tKey = aqCombat:aqCombatUnitKey(aUnit)
+            if tKey then
+               aqCombat:aqCombatSetSkuRaidTarget(tKey)
             end
          end
       end)
@@ -2219,6 +2219,40 @@ end
 ---------------------------------------------------------------------------------------------------------------------------------------
 -- Sku raid target
 ---------------------------------------------------------------------------------------------------------------------------------------
+-- The key a unit's Sku colour is stored under: its GUID. A Forever instance hides the GUID of an enemy; the colour then
+-- hangs on its nameplate ("plate:nameplate3") until the plate goes away. Comparing a unit with a nameplate is permitted
+-- there (target / nameplateN). Every place that reads or writes a colour takes its key from here.
+function aqCombat:aqCombatUnitKey(aUnit)
+   if not aUnit then
+      return nil
+   end
+   local tGUID = Sku.SafeGUID(aUnit)
+   if tGUID then
+      return tGUID
+   end
+   if not Sku.isForever or not UnitExists(aUnit) then
+      return nil
+   end
+   if string.match(aUnit, "^nameplate%d+$") then
+      return "plate:"..aUnit
+   end
+   for x = 1, 40 do
+      local tPlate = "nameplate"..x
+      if UnitExists(tPlate) and Sku.SameUnit(aUnit, tPlate) then
+         return "plate:"..tPlate
+      end
+   end
+   return nil
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
+-- The game hands a freed nameplate token to the next unit, so its colour must be released with it.
+function aqCombat:aqCombatReleasePlateColor(aPlateToken)
+   SkuCore.SkuRaidTargetRepo["plate:"..aPlateToken] = nil
+   SkuCore.SkuRaidTargetRepoDead["plate:"..aPlateToken] = nil
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
 function aqCombat:aqCombatGetSkuRaidTarget(aUnitGUID)
    -- W6-C: the two loops only ever matched by GUID key, so they are plain hash
    -- lookups on the GUID-keyed repos (reading t[nil] is safe -> nil).
@@ -2284,10 +2318,10 @@ end
 ---------------------------------------------------------------------------------------------------------------------------------------
 function aqCombat:aqCombatCheckGameRaidTargets()
    for i = 1, #tUnitsToTestOnGameRaidTargets do
-      local tguid = Sku.SafeGUID(tUnitsToTestOnGameRaidTargets[i])
+      local tguid = aqCombat:aqCombatUnitKey(tUnitsToTestOnGameRaidTargets[i])
       if tguid then
          local tRti = GetRaidTargetIndex(tUnitsToTestOnGameRaidTargets[i])
-         if tRti then
+         if Sku.IsSecret(tRti) or tRti then
             SkuCore.SkuRaidTargetRepo[tguid] = nil
             SkuCore.SkuRaidTargetRepoDead[tguid] = nil
             return

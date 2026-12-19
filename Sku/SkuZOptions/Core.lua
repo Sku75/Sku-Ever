@@ -1795,10 +1795,10 @@ function SkuOptions:CreateMainFrame()
 			SkuCore:SpeakPetHealth()
 		end
 
-		local tTargetGUID = UnitGUID("target")
+		local tTargetGUID = SkuCore.aqCombat:aqCombatUnitKey("target")
 		if tTargetGUID then
 			local tRaidtarget = GetRaidTargetIndex("target")
-			if not tRaidtarget then
+			if not Sku.IsSecret(tRaidtarget) and not tRaidtarget then
 				local tMarkerIndex = nil
 				if SkuOptions:SkuKeyBindsMatchKey(a, "SKU_KEY_SKUMARKERSET1WHITE") then
 					tMarkerIndex = SkuCore.SkuRaidTargetIndex[1]
@@ -1835,8 +1835,7 @@ function SkuOptions:CreateMainFrame()
 
 		if SkuOptions:SkuKeyBindsMatchKey(a, "SKU_KEY_SKUMARKERCLEARALL") then
 			SkuCore.aqCombat:aqCombatClearSkuRaidTargets()
-			local tTargetGUID = UnitGUID("target")
-			if tTargetGUID then
+			if UnitExists("target") then
 				C_Timer.After(0.1, function()
 					SkuMob:PLAYER_TARGET_CHANGED("PLAYER_TARGET_CHANGED", "target")
 				end)

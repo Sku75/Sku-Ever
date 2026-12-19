@@ -2,6 +2,27 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.91 (19.12.2026)
+
+### Kurzfassung
+- Behoben: In Instanzen werden Gegner wieder mit Farbnamen angesagt (Rot, Blau und so weiter), wie außerhalb.
+- Behoben: Die Schlafsack-Bonus-Ansage löst keinen Fehler mehr aus, wenn das Spiel die Buffs gerade geheim hält.
+- Nur WoW Forever. Enthält alles aus 0.90.
+
+### Gegnerfarben in Instanzen
+Was: In Instanzen hält das Spiel die Kennung (GUID) der Gegner geheim. Sku hat die Farbe unter dieser Kennung gespeichert und konnte deshalb keine vergeben.
+Wie: aqCombat:aqCombatUnitKey entscheidet an einer Stelle, unter welchem Schlüssel eine Farbe liegt: die GUID, in Instanzen die Namensplakette. Verschwindet die Plakette, wird die Farbe frei. Genutzt von der Ansage, den Tasten zum Farbe-Setzen und dem Hindrehen zu einer Farbe (aqCombat.lua, SkuMob/Core.lua, SkuZOptions/Core.lua, turnToUnit.lua).
+Grenzen: Die feindlichen Namensplaketten müssen eingeschaltet sein. War ein Gegner so weit weg, dass seine Plakette verschwunden ist, kann er danach eine andere Farbe bekommen.
+
+### Schlafsack-Bonus-Ansage
+Was: Außerhalb des Kampfes konnte beim Lesen geheimer Buffs ein Fehler auftreten.
+Wie: SkuCore/buffAnnounce.lua fragt vorher beim Spiel (C_Secrets), ob die Buffs lesbar sind, und behält sonst den letzten Stand. Im Spiel noch nicht geprüft.
+
+### Downloads
+- Sku-Ever-0.91.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.90.
+- Nach dem Update genügt Neuladen mit /reload.
+
 ## Sku-Ever 0.90 (18.12.2026)
 
 ### Kurzfassung

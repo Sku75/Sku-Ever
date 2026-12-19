@@ -255,12 +255,22 @@ local function tRestPercent(aAura)
 end
 
 -- aSilent: only remember the current state (login, zoning)
+-- The game can hide auras out of combat too (encounter, instance restrictions), and reading a hidden one raises an error
+-- for addons. So it is asked first; while anything stays unread, the remembered state is kept.
 local function tCheckRest(aSilent)
 	if InCombatLockdown() or not (C_UnitAuras and C_UnitAuras.GetBuffDataByIndex) then return end
+	if C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret() then return end
+	local tHidden = false
 	for i = 1, 60 do
-		local tAura = C_UnitAuras.GetBuffDataByIndex("player", i)
-		if not tAura then break end
-		if BuffAnnounce_IsRestBuff(tAura.name) then
+		local tAura
+		if C_Secrets and C_Secrets.ShouldUnitAuraIndexBeSecret
+			and C_Secrets.ShouldUnitAuraIndexBeSecret("player", i, "HELPFUL") then
+			tHidden = true
+		else
+			tAura = C_UnitAuras.GetBuffDataByIndex("player", i)
+			if not tAura then break end
+		end
+		if tAura and BuffAnnounce_IsRestBuff(tAura.name) then
 			local tPercent = tRestPercent(tAura)
 			local tExpires = (not Sku.IsSecret(tAura.expirationTime) and tAura.expirationTime) or 0
 			local tNew = tPercent > gRestPercent or tExpires - gRestExpires > REST_RENEW_SECONDS
@@ -274,7 +284,9 @@ local function tCheckRest(aSilent)
 			return
 		end
 	end
-	gRestPercent, gRestExpires = 0, 0
+	if not tHidden then
+		gRestPercent, gRestExpires = 0, 0
+	end
 end
 
 local tRestFrame = CreateFrame("Frame")

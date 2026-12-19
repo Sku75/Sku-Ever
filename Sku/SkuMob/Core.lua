@@ -32,6 +32,14 @@ local function RegisterSkuMobEvents()
 	SkuMob:RegisterEvent("PLAYER_SOFT_FRIEND_CHANGED")
 	SkuMob:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
 	SkuMob:RegisterEvent("PLAYER_SOFT_TARGET_INTERACTION")
+	SkuMob:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+end
+
+-- Here and not in the combat monitor: colours are handed out by SkuMob, also while the monitor is switched off.
+function SkuMob:NAME_PLATE_UNIT_REMOVED(aEvent, aUnitToken)
+	if SkuCore.aqCombat and type(aUnitToken) == "string" and not Sku.IsSecret(aUnitToken) then
+		SkuCore.aqCombat:aqCombatReleasePlateColor(aUnitToken)
+	end
 end
 
 -- Build the InCombatSounds lookup + wire it into the options menu. Originally
@@ -886,10 +894,11 @@ function SkuMob:PLAYER_TARGET_CHANGED(event, aUnitId)
 		elseif tRaidtarget and SkuCore.RaidTargetValues[tRaidtarget] then
 			tMarkerToken = { text = SkuCore.RaidTargetValues[tRaidtarget].name, audio = true }
 		elseif tRaidtarget == nil or tRaidtarget == "" or tRaidtarget == 0 then
-			local tSkuId = SkuCore.aqCombat:aqCombatGetSkuRaidTarget(tUnitGUID)
+			local tColorKey = SkuCore.aqCombat:aqCombatUnitKey(aUnitId)
+			local tSkuId = SkuCore.aqCombat:aqCombatGetSkuRaidTarget(tColorKey)
 			if tSkuId == nil and UnitCanAttack("player", aUnitId) and tIsPlayerControled == false and status
 				and SkuSettings:Sub("SkuMob").autoSetSkuRaidTargetsToInCombatCreatures == true then
-				tSkuId = SkuCore.aqCombat:aqCombatSetSkuRaidTarget(tUnitGUID, 0)
+				tSkuId = SkuCore.aqCombat:aqCombatSetSkuRaidTarget(tColorKey, 0)
 			end
 			if tSkuId and SkuCore.RaidTargetValues[tSkuId] then
 				tMarkerToken = { text = SkuCore.RaidTargetValues[tSkuId].color, audio = true }
