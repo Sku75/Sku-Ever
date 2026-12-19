@@ -2,6 +2,40 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.92 (19.12.2026)
+
+### Kurzfassung
+- Neu: Unter „Aktuelle Quests“ steht ganz unten „Sortierungsoptionen“ (Taste Ende springt hin): „Alphabetisch“, „Nach Abgabe“, „Nach Questziel“ oder „Nach Nähe“. Sie gelten für „Alle“ und für jede Zone. Voreingestellt ist „Alphabetisch“, ohne Entfernungen.
+- Neu: Bei den anderen drei Sortierungen sagt Sku hinter dem Questnamen Entfernung und Himmelsrichtung, zum Beispiel „Wolfsjagd, 120 Meter, nordost“.
+- „Quests in der Nähe“ und die Einstellung dazu gibt es nicht mehr. Dasselbe leistet „Nach Nähe“.
+- Neu: Unter „Ziel“, „Annahme“ und „Abgabe“ einer aktuellen Quest steht das Nächste oben, mit Entfernung und Himmelsrichtung. Erledigte Ziele stehen unten mit „Fertig“.
+- Geändert: Strg+Umschalt+D bricht nur noch ab, worauf du stehst, und fragt immer vorher. Auf einer Zone bricht es alle Quests der Zone ab, auf „Alle“ alle Quests.
+- Geändert: Alt+H nimmt keine Gegner mehr ins Ziel, deren Questziel schon erledigt ist.
+- Nur WoW Forever. Enthält alles aus 0.91.
+
+### Aktuelle Quests sortieren
+Was: „Nach Abgabe“ stellt fertige Quests nach oben und unfertige darunter; in beiden Gruppen zählt die Entfernung zur Abgabe. „Nach Questziel“ stellt unfertige nach oben, nach Entfernung zum nächsten offenen Ziel, und fertige darunter, nach Entfernung zur Abgabe. „Nach Nähe“ mischt beide. Muss man bei einer Quest nur etwas abgeben, sagt Sku „Questabgabe“ dazu. Sku merkt sich die Wahl.
+Wie: SkuQuest/Proximity.lua rechnet die Luftlinie zum nächsten bekannten Ort auf dem ganzen Kontinent, SkuQuest/Options.lua baut das Menü. Lässt sich keine Entfernung berechnen, sagt Sku „Entfernung unbekannt“; diese Quests stehen am Ende ihrer Gruppe.
+Grenzen: In Instanzen und kurz nach dem Anmelden gibt es keine Entfernungen. Die Tippsuche findet auch die Himmelsrichtung; „west“ findet also nicht nur „Westfall“.
+
+### Ziel, Annahme und Abgabe einer Quest
+Was: Bisher war die Reihenfolge zufällig. In der Questdatenbank, bei Quests von Gruppenmitgliedern und bei Quest-Links im Chat bleibt alles wie bisher.
+Wie: SkuQuest/Options.lua und SkuQuest/Proximity.lua. Ob ein Teilziel erledigt ist, erkennt Sku an den Fortschrittszeilen des Spiels. Ist die Zuordnung nicht sicher, gilt das Ziel als offen.
+
+### Quests abbrechen
+Was: Bisher brach Strg+Umschalt+D ohne Rückfrage die zuletzt vorgelesene Quest ab, egal wo man im Menü stand. Jetzt kommt zuerst eine Frage, zum Beispiel „Alle Quests in Sumpfland abbrechen? 2 davon sind fertig.“ Enter heißt Ja, Escape heißt Nein. Danach sagt Sku, wie viele Quests wirklich abgebrochen wurden und welche nicht. Wo keine Quest steht, sagt Sku „Keine Quest ausgewählt“.
+Wie: SkuQuest/Core.lua. Vor jedem Abbruch prüft Sku, dass das Spiel genau diese Quest ausgewählt hat, und sieht danach im Questlog nach.
+
+### Alt+H ohne erledigte Gegner
+Was: Sind bei einer Quest mit zwei Gegnerarten die einen schon erledigt, nimmt Alt+H nur noch die anderen ins Ziel. Bisher blieben beide, bis die ganze Quest fertig war.
+Wie: SkuQuest/QuestTarget.lua benutzt dieselbe Erkennung wie „Ziel“. Im Kampf lässt das Spiel keine Änderung der Taste zu, die neue Auswahl gilt ab Kampfende.
+
+### Downloads
+- Sku-Ever-0.92.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.91.
+- Der Installer bringt neuere Fassungen von AtlasLoot Continued mit: 13135 für WoW Forever, 13134 für Anniversary, 13133 für Classic Era.
+- Nach dem Update WoW neu starten, damit auch die neue AtlasLoot-Fassung sicher ganz geladen wird. Für Sku allein genügt /reload.
+
 ## Sku-Ever 0.91 (19.12.2026)
 
 ### Kurzfassung

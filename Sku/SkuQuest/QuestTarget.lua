@@ -186,11 +186,8 @@ end
 -- offenes Toetungsziel mehr. Objekt-Ziele (Weltobjekte) bleiben draussen, die
 -- sind ueber /target nicht sinnvoll erreichbar.
 --
--- BEWUSST KEIN Filter je EINZELNEM Teilziel: SkuQuest:GetQuestTargetGroups
--- flacht alle Kreaturen einer Quest in EIN Feld ab, ohne festzuhalten, welche
--- sich einen gemeinsamen Zaehler teilen ("toete 8 von diesen drei Typen"). Ein
--- Teilziel-Filter wuerde dann Namen ausblenden, die der Spieler noch braucht.
--- Schlimmster Fall ohne Filter ist eine wirkungslose /target-Zeile.
+-- [19.12.2026] Only objectives that are still open: SkuQuest.Proximity:GetOpenCreatures matches SkuDB's objectives to the progress
+-- lines of the game. One that cannot be matched for certain counts as open, so a creature that is still needed never drops out.
 local function tCollectCandidates()
 	local tByName = {}
 	local tNum = GetNumQuestLogEntries() or 0
@@ -199,49 +196,7 @@ local function tCollectCandidates()
 		local _, _, _, tIsHeader, _, tIsComplete, _, tQuestID = GetQuestLogTitle(tLogIndex)
 		if not tIsHeader and tQuestID and tQuestID > 0 and tIsComplete ~= 1 then
 			pcall(function()
-				local tData = SkuDB.questDataTBC and SkuDB.questDataTBC[tQuestID]
-				if not tData then return end
-				local tObjectives = tData[SkuDB.questKeys["objectives"]]
-				if not tObjectives then return end
-
-				-- Gruppenweise: eine gemischte Quest ("toete X und sammle Y")
-				-- traegt jetzt Kreaturen- UND Gegenstandskandidaten bei; Objekt-
-				-- und Wegpunktgruppen werden weiter uebersprungen (siehe oben).
-				local tOk, tGroups = pcall(SkuQuest.GetQuestTargetGroups, SkuQuest, tQuestID, tObjectives)
-				if not tOk or type(tGroups) ~= "table" then return end
-
-				local tNpcIds = {}
-				for tGi = 1, #tGroups do
-					local tTargets, tTargetType = tGroups[tGi].targets, tGroups[tGi].type
-					if tTargetType == "creature" then
-						for _, tNpcId in ipairs(tTargets) do
-							if type(tNpcId) == "number" then tNpcIds[#tNpcIds + 1] = tNpcId end
-						end
-					elseif tTargetType == "item" then
-						-- Gegenstands-Ziele ueber die Fallquelle aufloesen -- derselbe
-						-- npcDrops/itemDrops-Weg, den SkuQuest/Core.lua schon fuer die
-						-- Wegpunkte benutzt. Eine Verschachtelungsebene tief, wie dort.
-						for _, tItemId in ipairs(tTargets) do
-							local tItemData = SkuDB.itemDataTBC and SkuDB.itemDataTBC[tItemId]
-							local tDrops = tItemData and tItemData[SkuDB.itemKeys["npcDrops"]]
-							if tDrops then
-								for _, tNpcId in ipairs(tDrops) do tNpcIds[#tNpcIds + 1] = tNpcId end
-							end
-							local tSubItems = tItemData and tItemData[SkuDB.itemKeys["itemDrops"]]
-							if tSubItems then
-								for _, tSubItemId in ipairs(tSubItems) do
-									local tSubData = SkuDB.itemDataTBC and SkuDB.itemDataTBC[tSubItemId]
-									local tSubDrops = tSubData and tSubData[SkuDB.itemKeys["npcDrops"]]
-									if tSubDrops then
-										for _, tNpcId in ipairs(tSubDrops) do tNpcIds[#tNpcIds + 1] = tNpcId end
-									end
-								end
-							end
-						end
-					end
-				end
-
-				for _, tNpcId in ipairs(tNpcIds) do
+				for _, tNpcId in ipairs(SkuQuest.Proximity:GetOpenCreatures(tQuestID, tLogIndex)) do
 					local tName = tResolveNpcName(tNpcId)
 					if tName and tName ~= "" then
 						-- Derselbe Name kann ueber mehrere npcIds auftauchen (ein
@@ -277,7 +232,7 @@ local tCache = {}             -- key, candidates, total, zoneId, zone, continent
 local tBuiltKey               -- Questlog-Stand des letzten Aufbaus, nil = nicht merkbar
 
 -- Stand des Questlogs, soweit er die Kandidaten bestimmt: welche Quests, welche
--- davon fertig. nil, solange die Datenbank noch laedt -- eine halbe Liste darf
+-- davon fertig, welche Teilziele erledigt. nil, solange die Datenbank noch laedt -- eine halbe Liste darf
 -- nicht gemerkt werden.
 local function tQuestLogKey()
 	if Sku.IsDataReady and not (Sku:IsDataReady("skudb.quests") and Sku:IsDataReady("skudb.creatures")
@@ -288,7 +243,7 @@ local function tQuestLogKey()
 	for tLogIndex = 1, GetNumQuestLogEntries() or 0 do
 		local _, _, _, tIsHeader, _, tIsComplete, _, tQuestID = GetQuestLogTitle(tLogIndex)
 		if not tIsHeader and tQuestID and tQuestID > 0 and tIsComplete ~= 1 then
-			tParts[#tParts + 1] = tQuestID
+			tParts[#tParts + 1] = tQuestID..":"..SkuQuest.Proximity:GetProgressKey(tLogIndex)
 		end
 	end
 	return table.concat(tParts, ",")
@@ -538,7 +493,7 @@ local function tEnsureDriver()
 		local tKey
 		if tQuestLogDirty and not tRebuild then
 			-- QUEST_LOG_UPDATE kommt oft ohne echte Aenderung: nur bauen, wenn eine
-			-- Quest dazukam, wegfiel oder fertig wurde.
+			-- Quest dazukam, wegfiel oder ein Teilziel oder die Quest fertig wurde.
 			tKey = tQuestLogKey()
 			if tKey == nil or tKey ~= tBuiltKey then tRebuild = true end
 			tQuestLogDirty = false

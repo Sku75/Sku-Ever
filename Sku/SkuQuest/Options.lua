@@ -57,15 +57,6 @@ SkuQuest.options = {
 			type = "toggle",
 			desc = "",
 		},
-		-- Der Eintrag "Quests in der Nähe" im Questmenü. Standard AUS: die Liste
-		-- rechnet bei jedem Aufbau das ganze Questlog gegen SkuDBs Spawn-Daten
-		-- durch, das soll nur zahlen, wer sie auch benutzt.
-		showNearbyQuests = {
-			name = L["show nearby quests entry"],
-			order = 1.4,
-			type = "toggle",
-			desc = "",
-		},
 		questMarkerBeacons ={
 			name = L["quest notifications"],
 			type = "group",
@@ -381,7 +372,8 @@ SkuQuest.defaults = {
 	showDifficultyColors = true,
 	showGroupQuests = true,
 	showQuestTracking = true,
-	showNearbyQuests = false,
+	-- "Sortierungsoptionen" in "Aktuelle Quests" (QUEST_SORT_MODES below); set in that menu only, so it has no entry in the options
+	currentQuestSorting = "alphabetical",
 	questMarkerBeacons = {
 		availableQuests = {
 			enabled = false,
@@ -426,7 +418,7 @@ SkuSettings:Register("SkuQuest", {
 	["showDifficultyColors"]                              = { scope = "profile", default = true,  type = "boolean" },
 	["showGroupQuests"]                                   = { scope = "profile", default = true,  type = "boolean" },
 	["showQuestTracking"]                                 = { scope = "profile", default = true,  type = "boolean" },
-	["showNearbyQuests"]                                  = { scope = "profile", default = false, type = "boolean" },
+	["currentQuestSorting"]                               = { scope = "profile", default = "alphabetical", type = "string" },
 
 	["questMarkerBeacons.availableQuests.enabled"]            = { scope = "profile", default = false,     type = "boolean" },
 	["questMarkerBeacons.availableQuests.enableBeacons"]      = { scope = "profile", default = true,      type = "boolean" },
@@ -1010,13 +1002,21 @@ local function GetInstanceEntranceWps(aAreaId)
 				if tWorldX then
 					local tWp = SkuNav:GetNearestWpToCoords2(tWorldX, tWorldY, tContinentID, 1)
 					if tWp then
-						tOut[#tOut + 1] = {wp = tWp, dungeonName = tDungeonName, parentName = tParentName, continentId = tContinentID, uiMapId = tUiMapId}
+						tOut[#tOut + 1] = {wp = tWp, dungeonName = tDungeonName, parentName = tParentName, continentId = tContinentID, uiMapId = tUiMapId, areaId = tE[1], spots = {{tE[2], tE[3]}}}
 					end
 				end
 			end
 		end
 	end
 	return tOut
+end
+
+-- Notes where the spots of an entry come from, for the distance behind its name. aSpawnTables is optional in all resolvers below:
+-- [name of the entry] = list of spawn tables ({[areaId] = {{x, y}, ...}}), as SkuQuest.Proximity:GetNearestSpot takes it.
+local function tNoteSpawns(aSpawnTables, aName, aAreaId, aSpots)
+	if not aSpawnTables then return end
+	aSpawnTables[aName] = aSpawnTables[aName] or {}
+	table.insert(aSpawnTables[aName], {[aAreaId] = aSpots})
 end
 
 -- Shared appender for the resolvers below: lists the target as
@@ -1030,7 +1030,7 @@ end
 -- becomes ONE "<dungeon>;Eingang;<zone>" entry. Kill objectives keep their
 -- per-mob names (a quest with targets in two dungeons deliberately shows
 -- each mob with its own entrance).
-local function AddInstanceEntranceEntries(aTargetTable, aName, aAreaId, aPlayerContinentID, aOnlyUiMapId, aCollapse)
+local function AddInstanceEntranceEntries(aTargetTable, aName, aAreaId, aPlayerContinentID, aOnlyUiMapId, aCollapse, aSpawnTables)
 	local tEntrances = GetInstanceEntranceWps(aAreaId)
 	if not tEntrances then
 		return
@@ -1061,13 +1061,14 @@ local function AddInstanceEntranceEntries(aTargetTable, aName, aAreaId, aPlayerC
 			end
 			if not tDupe then
 				table.insert(aTargetTable[tKey], tLine)
+				tNoteSpawns(aSpawnTables, tKey, tE.areaId, tE.spots)
 			end
 		end
 	end
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
-local function CreatureIdHelper(aCreatureIds, aTargetTable, aOnly3, aOnlyUiMapId, aCollapseEntrances)
+local function CreatureIdHelper(aCreatureIds, aTargetTable, aOnly3, aOnlyUiMapId, aCollapseEntrances, aSpawnTables)
 	local _, _, tPlayerContinentID  = SkuNav.Geo:GetAreaData(SkuNav.Geo:GetCurrentAreaId())
 
 	for i, tNpcID in pairs(aCreatureIds) do
@@ -1081,7 +1082,7 @@ local function CreatureIdHelper(aCreatureIds, aTargetTable, aOnly3, aOnlyUiMapId
 					--not in the open world: route to the instance entrance instead of skipping
 					if not isUiMap then
 						if SkuDB.NpcData.Names[Sku.Loc][i] then
-							AddInstanceEntranceEntries(aTargetTable, SkuDB.NpcData.Names[Sku.Loc][i][1], is, tPlayerContinentID, aOnlyUiMapId, aCollapseEntrances)
+							AddInstanceEntranceEntries(aTargetTable, SkuDB.NpcData.Names[Sku.Loc][i][1], is, tPlayerContinentID, aOnlyUiMapId, aCollapseEntrances, aSpawnTables)
 						end
 					elseif (not aOnlyUiMapId or aOnlyUiMapId == isUiMap ) then
 						local tData = SkuDB.InternalAreaTable[is]
@@ -1106,6 +1107,7 @@ local function CreatureIdHelper(aCreatureIds, aTargetTable, aOnly3, aOnlyUiMapId
 										else
 											tRolesString = tRolesString..";"..tSubname
 										end
+										tNoteSpawns(aSpawnTables, SkuDB.NpcData.Names[Sku.Loc][i][1]..tRolesString, is, vs)
 										for sp = 1, tNumberOfSpawns do
 											if not aTargetTable[SkuDB.NpcData.Names[Sku.Loc][i][1]..tRolesString] then
 												aTargetTable[SkuDB.NpcData.Names[Sku.Loc][i][1]..tRolesString] = {}
@@ -1146,7 +1148,7 @@ local function CreatureIdHelper(aCreatureIds, aTargetTable, aOnly3, aOnlyUiMapId
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
-function SkuQuest:GetResultingWps(aSubIDTable, aSubType, aQuestID, tResultWPs, aOnly3, aOnlyUiMapId)
+function SkuQuest:GetResultingWps(aSubIDTable, aSubType, aQuestID, tResultWPs, aOnly3, aOnlyUiMapId, aSpawnTables)
 	--dprint("GetResultingWps", aSubIDTable, aSubType, aQuestID, tResultWPs, aOnly3)
 	-- [DB rework stage 3] Resolves item/creature/object chains with UNCHECKED
 	-- chained indexing (e.g. itemDataTBC[id][objectDrops] at the top of the
@@ -1177,7 +1179,7 @@ function SkuQuest:GetResultingWps(aSubIDTable, aSubType, aQuestID, tResultWPs, a
 							for is, vs in pairs(tObjectSpawns) do
 								local isUiMap = SkuNav.Geo:GetUiMapIdFromAreaId(is)
 								if not isUiMap then
-									AddInstanceEntranceEntries(tResultWPs, tObjectName or "", is, tPlayerContinentID, aOnlyUiMapId, true)
+									AddInstanceEntranceEntries(tResultWPs, tObjectName or "", is, tPlayerContinentID, aOnlyUiMapId, true, aSpawnTables)
 								elseif (not aOnlyUiMapId or aOnlyUiMapId == isUiMap ) then
 									--if is == tCurrentAreaId then
 										local tData = SkuDB.InternalAreaTable[is]
@@ -1188,6 +1190,7 @@ function SkuQuest:GetResultingWps(aSubIDTable, aSubType, aQuestID, tResultWPs, a
 													if tNumberOfSpawns > 3 and aOnly3 == true then
 														tNumberOfSpawns = 3
 													end
+													tNoteSpawns(aSpawnTables, tObjectName, is, vs)
 													for sp = 1, tNumberOfSpawns do
 														if not tResultWPs[tObjectName] then
 															tResultWPs[tObjectName] = {}
@@ -1216,10 +1219,10 @@ function SkuQuest:GetResultingWps(aSubIDTable, aSubType, aQuestID, tResultWPs, a
 				end
 			end
 			if SkuDB.itemDataTBC[tItemId] and SkuDB.itemDataTBC[tItemId][SkuDB.itemKeys["npcDrops"]] then
-				CreatureIdHelper(SkuDB.itemDataTBC[tItemId][SkuDB.itemKeys["npcDrops"]], tResultWPs, aOnly3, aOnlyUiMapId, true)
+				CreatureIdHelper(SkuDB.itemDataTBC[tItemId][SkuDB.itemKeys["npcDrops"]], tResultWPs, aOnly3, aOnlyUiMapId, true, aSpawnTables)
 			end
 			if SkuDB.itemDataTBC[tItemId] and SkuDB.itemDataTBC[tItemId][SkuDB.itemKeys["vendors"]] then
-				CreatureIdHelper(SkuDB.itemDataTBC[tItemId][SkuDB.itemKeys["vendors"]], tResultWPs, aOnly3, aOnlyUiMapId, true)
+				CreatureIdHelper(SkuDB.itemDataTBC[tItemId][SkuDB.itemKeys["vendors"]], tResultWPs, aOnly3, aOnlyUiMapId, true, aSpawnTables)
 			end
 		end
 	elseif aSubType == "object" then
@@ -1232,7 +1235,7 @@ function SkuQuest:GetResultingWps(aSubIDTable, aSubType, aQuestID, tResultWPs, a
 						--not in the open world: route to the instance entrance instead of skipping
 						if not isUiMap then
 							local tObjectName = SkuDB.objectLookup[Sku.Loc][tObjectId] or SkuDB.objectDataTBC[tObjectId][1] or L["Object name missing"]
-							AddInstanceEntranceEntries(tResultWPs, tObjectName, is, tPlayerContinentID, aOnlyUiMapId)
+							AddInstanceEntranceEntries(tResultWPs, tObjectName, is, tPlayerContinentID, aOnlyUiMapId, nil, aSpawnTables)
 						elseif isUiMap then
 							local tData = SkuDB.InternalAreaTable[is]
 							if tData then
@@ -1246,6 +1249,9 @@ function SkuQuest:GetResultingWps(aSubIDTable, aSubType, aQuestID, tResultWPs, a
 											local tObjectName = SkuDB.objectLookup[Sku.Loc][tObjectId] or SkuDB.objectDataTBC[tObjectId][1] or L["Object name missing"]
 											if not tResultWPs[tObjectName] then
 												tResultWPs[tObjectName] = {}
+											end
+											if sp == 1 then
+												tNoteSpawns(aSpawnTables, tObjectName, is, vs)
 											end
 											table.insert(tResultWPs[tObjectName], L["OBJECT"]..";"..tObjectId..";"..tObjectName..";"..tData.AreaName_lang[Sku.Loc]..";"..sp..";"..vs[sp][1]..";"..vs[sp][2])
 
@@ -1275,7 +1281,7 @@ function SkuQuest:GetResultingWps(aSubIDTable, aSubType, aQuestID, tResultWPs, a
 		end
 
 	elseif aSubType == "creature" then
-		CreatureIdHelper(aSubIDTable, tResultWPs, aOnly3, aOnlyUiMapId)
+		CreatureIdHelper(aSubIDTable, tResultWPs, aOnly3, aOnlyUiMapId, nil, aSpawnTables)
 
 	elseif aSubType == "waypoint" then
 		for i, tWaypointName in pairs(aSubIDTable) do
@@ -1289,6 +1295,7 @@ function SkuQuest:GetResultingWps(aSubIDTable, aSubType, aQuestID, tResultWPs, a
 					end			
 					if tPlayerContinentID == tData.contintentId then
 						table.insert(tResultWPs[tWaypointName], tWaypointName)
+						if aSpawnTables then aSpawnTables[tWaypointName] = tData end -- a waypoint already has world coordinates
 					else
 						table.insert(tResultWPs[tWaypointName], L["Anderer Kontinent"]..";"..tWaypointName)
 					end
@@ -1299,14 +1306,81 @@ function SkuQuest:GetResultingWps(aSubIDTable, aSubType, aQuestID, tResultWPs, a
 
 end
 ---------------------------------------------------------------------------------------------------------------------------------------
--- aGroups: array of {targets=,type=} from GetQuestTargetGroups. All groups
--- resolve into ONE name-keyed result table, so a mixed quest lists its kill
--- targets, drop/gather sources and trigger point side by side.
-local function CreateRtWpSubmenu(aParent, aGroups, aQuestID)
-	dprint("CreateRtWpSubmenu #aGroups ", #aGroups, " - aQuestID ", aQuestID)
+-- All groups resolve into ONE name-keyed result table, so a mixed quest lists its kill targets, drop/gather sources and trigger point
+-- side by side.
+local function tResolveGroups(aGroups, aQuestID, aSpawnTables)
 	local tResultWPs = {}
 	for tGi = 1, #aGroups do
-		SkuQuest:GetResultingWps(aGroups[tGi].targets, aGroups[tGi].type, aQuestID, tResultWPs)
+		SkuQuest:GetResultingWps(aGroups[tGi].targets, aGroups[tGi].type, aQuestID, tResultWPs, nil, nil, aSpawnTables)
+	end
+	return tResultWPs
+end
+
+-- The waypoints of an entry without the lines "Anderer Kontinent;..." as long as there are any here. Second value: there are none.
+local function tWpsOnThisContinent(aWps)
+	local tPrefix = L["Anderer Kontinent"]..";"
+	local tHere = {}
+	for _, tWp in ipairs(aWps) do
+		if string.sub(tWp, 1, #tPrefix) ~= tPrefix then tHere[#tHere + 1] = tWp end
+	end
+	if #tHere == 0 then return aWps, true end
+	return tHere, false
+end
+
+-- The targets of a quest for the menu: {label, wps, ...} each, the nearest first, what is done last. The arithmetic is in
+-- SkuQuest/Proximity.lua. aLogIndex: the place of the quest in the quest log if its objectives are meant, nil for giver and turn-in.
+local function tBuildSortedTargets(aGroups, aQuestID, aLogIndex)
+	local tProximity = SkuQuest.Proximity
+	local tContext = tProximity:GetPlayerContext()
+	-- The waypoints go by the area the player is in. If Sku does not know it or it lies on no continent (instance, Deeprun Tram, zone
+	-- without data), they all come back as "Anderer Kontinent", which would be a false claim: then the targets are listed as without
+	-- a position.
+	local _, _, tAreaContinentId = SkuNav.Geo:GetAreaData(SkuNav.Geo:GetCurrentAreaId())
+	if tContext and (tAreaContinentId ~= tContext.continentId or not SkuNav.Geo:GetContinentNameFromContinentId(tAreaContinentId)) then
+		tContext = nil
+	end
+	local tOpenGroups, tDoneGroups = tProximity:SplitTargetGroups(aGroups, aQuestID, aLogIndex)
+	local tRows, tSeen = {}, {}
+	local function tAddRows(aSomeGroups, aIsDone)
+		local tSpawnTables = {}
+		for tName, tWps in pairs(tResolveGroups(aSomeGroups, aQuestID, tSpawnTables)) do
+			-- a target that is still needed for something else is open
+			if not tSeen[tName] then
+				tSeen[tName] = true
+				local tWpsHere, tIsOtherContinent = tWpsOnThisContinent(tWps)
+				local tRow = {name = tName, isDone = aIsDone, wps = tWpsHere, isOtherContinent = tContext and tIsOtherContinent}
+				if tContext and tSpawnTables[tName] then
+					-- an error in the data of one target must not cost the list: it stays in, with unknown distance
+					local tOk, tDistance, tDirection = pcall(tProximity.GetNearestSpot, tProximity, tContext, tSpawnTables[tName])
+					if tOk then
+						tRow.distance, tRow.direction = tDistance, tDirection
+					else
+						dprint("quest targets: distance FAILED for", tName, "->", tostring(tDistance))
+					end
+				end
+				tRow.label = tProximity:GetTargetText(tRow, tContext ~= nil)
+				tRows[#tRows + 1] = tRow
+			end
+		end
+	end
+	tAddRows(tOpenGroups, false)
+	tAddRows(tDoneGroups, true)
+	tProximity:SortTargets(tRows)
+	return tRows
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
+-- aGroups: array of {targets=,type=} from GetQuestTargetGroups.
+-- aIsSorted: nearest first, with distance ("Aktuelle Quests"); otherwise the bare names in no order. aLogIndex: see tBuildSortedTargets.
+local function CreateRtWpSubmenu(aParent, aGroups, aQuestID, aIsSorted, aLogIndex)
+	dprint("CreateRtWpSubmenu #aGroups ", #aGroups, " - aQuestID ", aQuestID)
+	local tTargets = {}
+	if aIsSorted then
+		tTargets = tBuildSortedTargets(aGroups, aQuestID, aLogIndex)
+	else
+		for tName, tWps in pairs(tResolveGroups(aGroups, aQuestID)) do
+			tTargets[#tTargets + 1] = {label = tName, wps = tWps}
+		end
 	end
 
 	local tPlayX, tPlayY = UnitPosition("player")
@@ -1324,10 +1398,10 @@ local function CreateRtWpSubmenu(aParent, aGroups, aQuestID)
 	end
 
 	local tHasContent = false
-	for unitGeneralName, wpTable in pairs(tResultWPs) do
-		--dprint(unitGeneralName, wpTable)
+	for _, tTarget in ipairs(tTargets) do
+		local wpTable = tTarget.wps
 		tHasContent = true
-		local tNewMenuGeneralName = SkuOptions:InjectMenuItems(aParent, {unitGeneralName}, SkuGenericMenuItem)
+		local tNewMenuGeneralName = SkuOptions:InjectMenuItems(aParent, {tTarget.label}, SkuGenericMenuItem)
 		tNewMenuGeneralName.dynamic = true
 		tNewMenuGeneralName.BuildChildren = function(self)
 			if string.find(wpTable[1], L["Anderer Kontinent"]) then
@@ -2037,7 +2111,9 @@ end
 
 
 ---------------------------------------------------------------------------------------------------------------------------------------
-local function CreateQuestSubmenu(aParent, aQuestID)
+-- aIsSorted: "Annahme", "Ziel" and "Abgabe" list the nearest first, with distance, and "Ziel" marks what is done. Only "Aktuelle Quests"
+-- asks for it (decided by the user, 19.12.2026); the quest database, group members and chat links keep the plain lists.
+local function CreateQuestSubmenu(aParent, aQuestID, aIsSorted)
 	local tHasEntries
 	--parent qs
 	if aQuestID then
@@ -2075,7 +2151,7 @@ local function CreateQuestSubmenu(aParent, aQuestID)
 					tNewMenuSubEntry.sorting = true
 					tNewMenuSubEntry.BuildChildren = function(self)
 						tHasEntries = true
-						CreateRtWpSubmenu(self, tGroups, aQuestID)
+						CreateRtWpSubmenu(self, tGroups, aQuestID, aIsSorted)
 					end
 				end
 			end
@@ -2094,7 +2170,7 @@ local function CreateQuestSubmenu(aParent, aQuestID)
 				end
 				tNewMenuSubEntry.BuildChildren = function(self)
 					tHasEntries = true
-					CreateRtWpSubmenu(self, tGroups, aQuestID)
+					CreateRtWpSubmenu(self, tGroups, aQuestID, aIsSorted, tGetQuestLogIndexForQuestID(aQuestID))
 				end
 			end
 
@@ -2109,7 +2185,7 @@ local function CreateQuestSubmenu(aParent, aQuestID)
 
 					tNewMenuSubEntry.BuildChildren = function(self)
 						tHasEntries = true
-						CreateRtWpSubmenu(self, tGroups, aQuestID)
+						CreateRtWpSubmenu(self, tGroups, aQuestID, aIsSorted)
 					end
 				end
 			end
@@ -2612,6 +2688,173 @@ local function ForeverGroupQuestSuffix(aQuestID)
 	return ""
 end
 
+---------------------------------------------------------------------------------------------------------------------------------------
+-- "Aktuelle Quests": the accepted quests, as "Alle" and by zone, in the order chosen under "Sortierungsoptionen". The arithmetic (distances,
+-- order, spoken distance) is in SkuQuest/Proximity.lua.
+local QUEST_SORT_MODES = {
+	{key = "alphabetical", label = L["Alphabetisch"]},
+	{key = "turnin", label = L["Nach Abgabe"]},
+	{key = "objective", label = L["Nach Questziel"]},
+	{key = "nearest", label = L["Nach Nähe"]},
+}
+
+-- The stored sort mode; a value this version does not know counts as the default.
+local function tGetQuestSortMode()
+	local tStored = SkuSettings:Sub("SkuQuest").currentQuestSorting
+	for _, tMode in ipairs(QUEST_SORT_MODES) do
+		if tMode.key == tStored then return tMode end
+	end
+	return QUEST_SORT_MODES[1]
+end
+
+-- Names compare without case and accents, so "Ährenlese" stands at A. Read at call time: SkuOptions loads after this file.
+local function tQuestSortName(aName)
+	return string.lower(SkuOptions.FoldAccents(aName))
+end
+
+-- The quests in the quest log as rows; aHeader: only those below this header (zone). Second value: the headers that have quests.
+local function tReadQuestLogRows(aHeader)
+	local tRows, tHeaders, tSeenHeaders = {}, {}, {}
+	local tHeader
+	for questLogID = 1, GetNumQuestLogEntries() do
+		local title, level, suggestedGroup, isHeader, _, isComplete, frequency, questID = GetQuestLogTitle(questLogID)
+		if isHeader then
+			tHeader = title
+		elseif title then
+			if tHeader and not tSeenHeaders[tHeader] then
+				tSeenHeaders[tHeader] = true
+				tHeaders[#tHeaders + 1] = tHeader
+			end
+			if not aHeader or aHeader == tHeader then
+				local tAddTitle = ""
+				local tDifficultyTitle = ""
+				if SkuSettings:Sub("SkuQuest").showDifficultyColors == true then
+					local tDiff = GetQuestDifficultyColor(level)
+					tDifficultyTitle = " ("..(tDiff and tDiff.font and tDifficultyColors[tDiff.font] or L["nodifficulty"])..")"
+				end
+				if isComplete == 1 then
+					tAddTitle = L["(Fertig) "]
+				elseif isComplete == -1 then
+					tAddTitle = L["(Fehlgeschlagen) "]
+				end
+				if suggestedGroup then
+					tAddTitle = tAddTitle.."("..suggestedGroup..") "
+				end
+				if frequency == 2 then
+					tAddTitle = tAddTitle..L["(Daily) "]
+				end
+				tRows[#tRows + 1] = {
+					questID = questID,
+					logIndex = questLogID,
+					isComplete = isComplete,
+					name = tAddTitle..title..ForeverGroupQuestSuffix(questID)..tDifficultyTitle,
+					sortName = tQuestSortName(title),
+				}
+			end
+		end
+	end
+	return tRows, tHeaders
+end
+
+-- Fills "Alle" (aHeader nil) or a zone. Runs every time the player goes in, so quest log, distances and order are always current.
+local function tBuildQuestEntries(aParent, aHeader)
+	local tRows = tReadQuestLogRows(aHeader)
+	if #tRows == 0 then
+		SkuOptions:InjectMenuItems(aParent, {L["Empty"]}, SkuGenericMenuItem)
+		return
+	end
+
+	local tMode = tGetQuestSortMode().key
+	local tProximity = SkuQuest.Proximity
+	local tContext = tMode ~= "alphabetical" and tProximity:GetPlayerContext() or nil
+	if tContext then
+		for _, tRow in ipairs(tRows) do
+			-- an error in the data of one quest must not cost the list: the quest stays in, with unknown distance
+			local tOk, tDistance, tDirection, tIsTurnIn = pcall(tProximity.GetSortDistance, tProximity, tContext, tRow.questID, tRow.logIndex, tRow.isComplete, tMode)
+			if tOk then
+				tRow.distance, tRow.direction, tRow.isTurnIn = tDistance, tDirection, tIsTurnIn
+			else
+				dprint("quest sorting: distance FAILED for quest", tRow.questID, "->", tostring(tDistance))
+			end
+		end
+	end
+	tProximity:SortRows(tRows, tMode)
+
+	-- Quests can have the same name; the second one gets a number, otherwise they could not be told apart. In brackets, so that the
+	-- voice does not read it together with the distance behind it.
+	local tNameCount = {}
+	for _, tRow in ipairs(tRows) do
+		local tName = tRow.name
+		local tCount = (tNameCount[tName] or 0) + 1
+		tNameCount[tName] = tCount
+		if tCount > 1 then
+			tName = tName.." ("..tCount..")"
+		end
+		local tEntry = SkuOptions:InjectMenuItems(aParent, {tName..tProximity:GetDistanceText(tRow, tContext ~= nil)}, SkuGenericMenuItem)
+		-- Forever reads the quest by its quest ID, the other clients by the index in the quest log
+		tEntry.questLogId = Sku.isForever and tRow.questID or tRow.logIndex
+		-- the name changes with the distance: a rebuild of the open menu finds the entry by this
+		tEntry.skuIdentity = tRow.questID
+		-- what the abandon key acts on, see SkuQuest:OnSkuQuestAbandon
+		tEntry.questScope = {questID = tRow.questID}
+		tEntry.dynamic = true
+		tEntry.OnEnter = function(self, aValue, aName)
+			SkuOptions.currentMenuPosition.textFull = SkuQuest:GetTTSText(self.questLogId, self)
+		end
+		tEntry.BuildChildren = function(self)
+			CreateQuestSubmenu(self, tRow.questID, true)
+		end
+	end
+end
+
+local function tBuildQuestSortingEntry(aParent)
+	local tEntry = SkuOptions:InjectMenuItems(aParent, {L["Sortierungsoptionen"]}, SkuGenericMenuItem)
+	tEntry.dynamic = true
+	tEntry.isSelect = true
+	tEntry.GetCurrentValue = function(self)
+		return tGetQuestSortMode().label
+	end
+	tEntry.OnAction = function(self, aValue, aName)
+		for _, tMode in ipairs(QUEST_SORT_MODES) do
+			if tMode.label == aName then
+				SkuSettings:Sub("SkuQuest").currentQuestSorting = tMode.key
+				-- Confirms the choice: the menu only says "Sortierungsoptionen" again, behind this and without a reset. Engine 2 puts it
+				-- into the queue of the menu voice; userAction, because the entry itself may just have been read with the same text.
+				SkuOptions.Voice:OutputStringBTtts(tMode.label, {overwrite = true, wait = true, length = 0.2, engine = 2, userAction = true})
+			end
+		end
+	end
+	tEntry.BuildChildren = function(self)
+		for _, tMode in ipairs(QUEST_SORT_MODES) do
+			SkuOptions:InjectMenuItems(self, {tMode.label}, SkuGenericMenuItem)
+		end
+	end
+end
+
+local function tBuildCurrentQuests(aParent)
+	local tRows, tHeaders = tReadQuestLogRows()
+	if #tRows == 0 then
+		SkuOptions:InjectMenuItems(aParent, {L["Empty"]}, SkuGenericMenuItem)
+		return
+	end
+	local function tAddList(aLabel, aHeader)
+		local tEntry = SkuOptions:InjectMenuItems(aParent, {aLabel}, SkuGenericMenuItem)
+		tEntry.dynamic = true
+		tEntry.sorting = true
+		tEntry.questScope = aHeader and {header = aHeader} or {all = true}
+		tEntry.BuildChildren = function(self)
+			tBuildQuestEntries(self, aHeader)
+		end
+	end
+	tAddList(L["Alle"])
+	table.sort(tHeaders, function(a, b) return tQuestSortName(a) < tQuestSortName(b) end)
+	for _, tHeader in ipairs(tHeaders) do
+		tAddList(tHeader, tHeader)
+	end
+	-- last, so that the way in leads straight to the quests; the END key jumps here
+	tBuildQuestSortingEntry(aParent)
+end
+
 function SkuQuest:MenuBuilder(aParentEntry)
 	aParentEntry.noChildPreview = true   -- see SkuOptions:SkipsChildPreview
 	local tSpecs = {}
@@ -2633,90 +2876,7 @@ function SkuQuest:MenuBuilder(aParentEntry)
 			ExpandQuestHeader(0)
 		end
 
-		local numEntries = GetNumQuestLogEntries()
-		--numEntries = 0	
-		if (numEntries == 0) then
-			local tNewMenuEntry = SkuOptions:InjectMenuItems(self, {L["Empty"]}, SkuGenericMenuItem)
-		else
-			local tQuestsByHeader = {}
-			local tHeader = ""
-			for questLogID = 1, numEntries do
-				local title, level, suggestedGroup, isHeader, isCollapsed, isComplete, frequency, questID, startEvent, displayQuestID, isOnMap, hasLocalPOI, isTask, isStory = GetQuestLogTitle(questLogID)
-				local tAddTitle = ""
-				local tDifficultyTitle = ""
-				if SkuSettings:Sub("SkuQuest").showDifficultyColors == true then
-					local tDiff = GetQuestDifficultyColor(level)
-					if tDiff and tDiff.font and tDifficultyColors[tDiff.font] then
-						tDifficultyTitle = " ("..tDifficultyColors[tDiff.font]..")"
-					else
-						tDifficultyTitle = " ("..L["nodifficulty"]..")"
-					end
-				end
-
-				if isComplete == 1 then
-					tAddTitle = L["(Fertig) "]
-				elseif isComplete == -1 then
-					tAddTitle = L["(Fehlgeschlagen) "]
-				end
-				if suggestedGroup then
-					tAddTitle = tAddTitle.."("..suggestedGroup..") "
-				end
-				if frequency == 2 then
-					tAddTitle = tAddTitle..L["(Daily) "]
-				end
-				if isHeader == false then
-					-- Forever reads the quest by its quest ID, the other clients by the index in the quest log
-					tQuestsByHeader[tHeader][tAddTitle..title..ForeverGroupQuestSuffix(questID)..tDifficultyTitle] = Sku.isForever and questID or questLogID
-				else
-					tQuestsByHeader[title] = {}
-					tHeader = title
-				end
-			end
-			--all
-			local tNewMenuEntry = SkuOptions:InjectMenuItems(self, {L["Alle"]}, SkuGenericMenuItem)
-			tNewMenuEntry.sorting = true
-			for ih, vh in pairs(tQuestsByHeader) do
-				for iq, vq in pairs(vh) do
-					local tNewMenuEntry1 = SkuOptions:InjectMenuItems(tNewMenuEntry, {iq}, SkuGenericMenuItem)
-					tNewMenuEntry1.questLogId = vq
-					tNewMenuEntry1.dynamic = true
-					tNewMenuEntry1.OnAction = function(self, aValue, aName)
-					end
-					tNewMenuEntry1.OnEnter = function(self, aValue, aName)
-						SkuOptions.currentMenuPosition.textFull = SkuQuest:GetTTSText(self.questLogId, self)
-					end
-					local questID = vq
-					if not Sku.isForever then
-						questID = select(8, GetQuestLogTitle(vq))
-					end
-					tNewMenuEntry1.BuildChildren = function(self)
-						CreateQuestSubmenu(self, questID)
-					end
-				end
-			end
-			--by zone
-			for ih, vh in pairs(tQuestsByHeader) do
-				local tNewMenuEntry = SkuOptions:InjectMenuItems(self, {ih}, SkuGenericMenuItem)
-				tNewMenuEntry.sorting = true
-				for iq, vq in pairs(vh) do
-					local tNewMenuEntry1 = SkuOptions:InjectMenuItems(tNewMenuEntry, {iq}, SkuGenericMenuItem)
-					tNewMenuEntry1.questLogId = vq
-					tNewMenuEntry1.dynamic = true
-					tNewMenuEntry1.OnAction = function(self, aValue, aName)
-					end
-					tNewMenuEntry1.OnEnter = function(self, aValue, aName)
-						SkuOptions.currentMenuPosition.textFull = SkuQuest:GetTTSText(self.questLogId, self)
-					end
-					local questID = vq
-					if not Sku.isForever then
-						questID = select(8, GetQuestLogTitle(vq))
-					end
-					tNewMenuEntry1.BuildChildren = function(self)
-						CreateQuestSubmenu(self, questID)
-					end
-				end
-			end
-		end
+		tBuildCurrentQuests(self)
 		end }
 
 	tSpecs[#tSpecs+1] = { kind = "list", label = L["Questdatenbank"],
@@ -2736,8 +2896,7 @@ function SkuQuest:MenuBuilder(aParentEntry)
 		tNewMenuSubEntry.BuildChildren = function(self)
 			local tUnSortedTable, tIdTable = SkuQuest:GetUnsortedAvailableQuestsTable()
 
-			-- [v43.2] Wie in "Quests in der Nähe": nach der Entfernung auch die
-			-- Himmelsrichtung. Die Weltkoordinaten des Questgebers liegen in dieser
+			-- [v43.2] Nach der Entfernung auch die Himmelsrichtung. Die Weltkoordinaten des Questgebers liegen in dieser
 			-- Tabelle schon bereit (v[2]/v[3]), es ist dieselbe Funktion und dieselbe
 			-- Reihenfolge -- Entfernung, dann Richtung -- wie in den Wegpunktlisten.
 			-- Bewusst die Himmelsrichtung und nicht die Uhrzeit: eine Uhrzeit gilt
@@ -2829,140 +2988,6 @@ function SkuQuest:MenuBuilder(aParentEntry)
 			end
 		end
 		end }
-
-	-- [v43.2] "Quests in der Nähe": das ganze Questlog in EINER Liste, sortiert
-	-- nach der Entfernung zu dem, worum es bei der jeweiligen Quest gerade geht --
-	-- offenes Ziel, oder bei einer fertigen Quest der Abgabe-Ort. "Aktuelle
-	-- Quests" gruppiert nach Questlog-Überschrift, sortiert also nach Zone und
-	-- nicht danach, was von hier aus das Nächste ist.
-	--
-	-- Idee aus ZenqFRs Begleit-Addon SkuQuestNearby, Rechnung nativ in
-	-- SkuQuest/Proximity.lua (kein Questie, kein GatherMate2, kein zweites Addon).
-	--
-	-- Standard AUS und abschaltbar: die Liste rechnet bei jedem Aufbau das ganze
-	-- Questlog gegen SkuDBs Spawn-Daten durch, und wer sie nicht benutzt, soll
-	-- weder die Rechnung noch den Menüeintrag haben. Sie steht an dritter Stelle,
-	-- vor "Gruppenmitglieder" -- der Gruppeneintrag bleibt damit der letzte.
-	if SkuSettings:Sub("SkuQuest").showNearbyQuests == true then
-		tSpecs[#tSpecs+1] = { kind = "list", label = L["Quests in der Nähe"], sorting = true,
-			onAction = function(self, aValue, aName)
-			end,
-			build = function(self)
-			-- Gleiche Vorbereitung wie "Aktuelle Quests": Quests unter einer
-			-- zugeklappten Überschrift sind gar nicht aufzählbar.
-			if GetQuestLogFrame():IsVisible() ~= true then
-				ToggleQuestLog()
-			end
-			if (GetQuestLogFrame():IsVisible()) then
-				ExpandQuestHeader(0)
-			end
-
-			-- Ohne die Rechendatei gaebe ein blanker Zugriff einen Fehler mitten im
-			-- Aufbau -- und ein verschluckter BuildChildren-Fehler ist Stille.
-			local tProx = SkuQuest.Proximity
-			if not tProx then
-				SkuOptions:InjectMenuItems(self, {L["Empty"]}, SkuGenericMenuItem)
-				return
-			end
-
-			local tCtx = tProx:GetPlayerContext()
-			local tRows = {}
-			local tNumEntries = GetNumQuestLogEntries() or 0
-			for tLogIndex = 1, tNumEntries do
-				local tTitle, _, _, tIsHeader, _, tIsComplete, _, tQuestID = GetQuestLogTitle(tLogIndex)
-				if not tIsHeader and tTitle and tQuestID and tQuestID > 0 then
-					local tOk, tDistance, tKind, _, tWx, tWy = pcall(tProx.GetQuestProximity,
-						tProx, tCtx, tQuestID, tLogIndex, tIsComplete)
-					if not tOk then tDistance, tKind, tWx, tWy = nil, nil, nil, nil end
-
-					-- Himmelsrichtung aus denselben Weltkoordinaten, ueber dieselbe
-					-- Funktion, die die Wegpunktlisten benutzen. Bewusst die
-					-- Himmelsrichtung und nicht die Uhrzeit: eine Uhrzeit gilt relativ
-					-- zur Blickrichtung und waere falsch, sobald man sich dreht -- die
-					-- Liste wird aber einmal gebaut und dann durchgelesen.
-					local tDirection
-					if tWx and tWy and SkuNav and SkuNav.Geo then
-						local tOkDir, tDirString = pcall(SkuNav.Geo.GetDirectionToAsString, SkuNav.Geo, tWx, tWy)
-						if tOkDir and tDirString and tDirString ~= "" then tDirection = tDirString end
-					end
-
-					tRows[#tRows+1] = {
-						questId = tQuestID,
-						title = tTitle,
-						distance = tDistance,
-						kind = tKind,
-						direction = tDirection,
-						order = tLogIndex,
-					}
-				end
-			end
-
-			-- Eine unauflösbare Entfernung sortiert ans Ende, sie entfernt die Quest
-			-- NICHT: SkuDBs Spawn-Daten haben bekannte Lücken, und eine verschwiegene
-			-- Quest wäre schlimmer als eine ohne Meterangabe.
-			table.sort(tRows, function(a, b)
-				if (a.distance == nil) ~= (b.distance == nil) then
-					return b.distance == nil
-				end
-				if a.distance and b.distance and a.distance ~= b.distance then
-					return a.distance < b.distance
-				end
-				return a.order < b.order
-			end)
-
-			if #tRows == 0 then
-				SkuOptions:InjectMenuItems(self, {L["Empty"]}, SkuGenericMenuItem)
-				return
-			end
-
-			-- Zwei Quests können denselben Titel tragen (Questketten, Fraktions-
-			-- dubletten). Gleiche Namen wären im Menü nicht auseinanderzuhalten,
-			-- deshalb dieselbe Zähler-Endung wie in "Questdatenbank, Alle".
-			local tNameCache = {}
-			for _, tRow in ipairs(tRows) do
-				local tKindText = L["Questziel"]
-				if tRow.kind == "turnin" then
-					tKindText = L["Questabgabe"]
-				elseif not tRow.distance then
-					tKindText = L["Ort unbekannt"]
-				end
-
-				local tUniqueName = tRow.title
-				if not tNameCache[tRow.title] then
-					tNameCache[tRow.title] = 0
-				else
-					tNameCache[tRow.title] = tNameCache[tRow.title] + 1
-					tUniqueName = tUniqueName.." "..tNameCache[tRow.title]
-				end
-
-				-- Entfernung, Richtung und Art als Präfix VOR dem "#": das Menü
-				-- spricht den Teil vor dem Namen, und in einer nach Entfernung
-				-- sortierten Liste ist genau das die Information, auf die man wartet.
-				-- Reihenfolge wie in den Wegpunktlisten: Entfernung, dann Richtung.
-				local tLabel
-				if tRow.distance then
-					tLabel = tRow.distance..L[";Meter"]
-					if tRow.direction then
-						tLabel = tLabel..";"..tRow.direction
-					end
-					tLabel = tLabel..";"..tKindText.."#"..tUniqueName
-				else
-					tLabel = tKindText.."#"..tUniqueName
-				end
-
-				local tEntry = SkuOptions:InjectMenuItems(self, {tLabel}, SkuGenericMenuItem)
-				local tQuestId = tRow.questId
-				tEntry.OnEnter = function(self, aValue, aName)
-					SkuOptions.currentMenuPosition.textFull = SkuQuest:GetQuestDataStringFromDB(tQuestId)
-				end
-				-- [v43.5] lazy wie in "Questdatenbank, Alle" -- siehe den Kommentar dort
-				tEntry.dynamic = true
-				tEntry.BuildChildren = function(self)
-					CreateQuestSubmenu(self, tQuestId)
-				end
-			end
-			end }
-	end
 
 	-- Quests der Gruppenmitglieder aus Questies Party-Comms. Der Eintrag erscheint NUR
 	-- wenn das Setting an ist, Questie fertig geladen ist und wir in einer Gruppe sind —

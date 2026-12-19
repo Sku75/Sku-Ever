@@ -7,27 +7,27 @@
       "clients": [
         "anniversary"
       ],
-      "version": "13128",
-      "url": "https://mediafilez.forgecdn.net/files/10401/920/AtlasLootContinued-Anniversary_13128.zip",
-      "sha256": "0a78aae0c38c301391ea81a847a17f5a0e1ab3596fbc51bf9b5b08e5516eb7fe"
+      "version": "13134",
+      "url": "https://mediafilez.forgecdn.net/files/10430/33/AtlasLootContinued-Anniversary_13134.zip",
+      "sha256": "92b7b4c86c13f2227d030da9b9de305f5029c1cc601a51d9b5ac5909b3139294"
     },
     {
       "key": "CurseAtlasLootContinued",
       "clients": [
         "era"
       ],
-      "version": "13126",
-      "url": "https://mediafilez.forgecdn.net/files/10401/775/AtlasLootContinued-ERA_13126.zip",
-      "sha256": "fe13110d39657310cd6b3cbf410de00d42eec2ea6bf62640cf33f4663fd04b40"
+      "version": "13133",
+      "url": "https://mediafilez.forgecdn.net/files/10429/871/AtlasLootContinued-ERA_13133.zip",
+      "sha256": "3675d67cee66511cc03994b26941fa6c3576aa783208f2f0885ddd958f1d8ab6"
     },
     {
       "key": "CurseAtlasLootContinued",
       "clients": [
         "forever"
       ],
-      "version": "13129",
-      "url": "https://mediafilez.forgecdn.net/files/10402/83/AtlasLootContinued-Forever_13129.zip",
-      "sha256": "2f2b733a9d646f8ab3d947a03b99d5bfe2edb8065529fb088b58eb7e08c60465"
+      "version": "13135",
+      "url": "https://mediafilez.forgecdn.net/files/10430/281/AtlasLootContinued-Forever_13135.zip",
+      "sha256": "5e12049f14fccb1a09c96576e100c78b04267354120573ed5550bd469e5024ca"
     },
     {
       "key": "CurseBugGrabber",

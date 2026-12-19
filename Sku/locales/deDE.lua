@@ -3476,11 +3476,25 @@ L["AURA_RecipeTargetSwitchesToMember"] = "Dein Ziel wechselt auf ein Gruppenmitg
 L["AURA_RecipeWhoLabel"] = "Wer"
 L["AURA_RecipeNoUnitSet"] = "Keine Einheit festgelegt"
 
--- Sku v43.2: "Quests in der Nähe" -- Questlog nach Entfernung (SkuQuest/Options.lua)
-L["Quests in der Nähe"] = "Quests in der Nähe"
+-- "Sortierungsoptionen" in "Aktuelle Quests" (SkuQuest/Options.lua, SkuQuest/Proximity.lua)
+L["Sortierungsoptionen"] = "Sortierungsoptionen"
+L["Alphabetisch"] = "Alphabetisch"
+L["Nach Abgabe"] = "Nach Abgabe"
+L["Nach Questziel"] = "Nach Questziel"
+L["Nach Nähe"] = "Nach Nähe"
+L["Entfernung unbekannt"] = "Entfernung unbekannt"
 L["Questabgabe"] = "Questabgabe"
-L["Ort unbekannt"] = "Ort unbekannt"
-L["show nearby quests entry"] = "Eintrag Quests in der Nähe anzeigen"
+-- Abandoning quests (SkuQuest/Core.lua)
+L["Quest %s abbrechen?"] = "Quest %s abbrechen?"
+L["Alle Quests in %s abbrechen?"] = "Alle Quests in %s abbrechen?"
+L["Alle Quests abbrechen?"] = "Alle Quests abbrechen?"
+L["%d davon sind fertig."] = "%d davon sind fertig."
+L["1 davon ist fertig."] = "1 davon ist fertig."
+L["Nichts abgebrochen"] = "Nichts abgebrochen"
+L["Keine Quest ausgewählt"] = "Keine Quest ausgewählt"
+L["%d Quests abgebrochen"] = "%d Quests abgebrochen"
+L["%d von %d Quests abgebrochen. Nicht abgebrochen: %s"] = "%d von %d Quests abgebrochen. Nicht abgebrochen: %s"
+L["Quest nicht abgebrochen: %s"] = "Quest nicht abgebrochen: %s"
 
 -- Sku v43.2: Tastatur-Echo und Kanalansage in der Chateingabe (SkuChat/Options.lua)
 L["Pfeiltasten bewegen den Textcursor in der Chateingabe"] = "Pfeiltasten bewegen den Textcursor in der Chateingabe"
