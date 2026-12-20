@@ -2,6 +2,27 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.96 (20.12.2026)
+
+### Kurzfassung
+- Geändert: „Dringlichkeit bei wenig Leben“ der Gruppenansage hat jetzt fünf statt drei Stufen, von sehr ruhig bis extrem.
+- Behoben: Bei sehr wenig Leben wurde die Nummer so kurz und leise gesprochen, dass sie untergehen konnte. Jetzt bleibt sie deutlich.
+- Wer 0.95 hat: /reload reicht. Nur WoW Forever. Enthält alles aus 0.95.
+
+### Fünf Stufen der Dringlichkeit
+Was: Monitor > Gesundheit und Ressourcen > „Gruppen Gesundheit Sku Stimme“ > „Dringlichkeit bei wenig Leben“.
+- Stufe 1, sehr ruhig: leise, tief und mit langen Pausen.
+- Stufe 2, ruhig.
+- Stufe 3, dringend (eingestellt).
+- Stufe 4, Alarm: unter 40 Prozent kommt die Nummer doppelt.
+- Stufe 5, extrem: unter 70 Prozent doppelt, unter 45 Prozent dreifach, fast ohne Pause.
+Wer in 0.95 eine Stufe gewählt hat, behält die entsprechende: Ruhig ist jetzt Stufe 2, Dringend Stufe 3, Alarm Stufe 4. Die Hörprobe im selben Menü spielt die gewählte Stufe vor.
+Wie: SkuCore/petHealth.lua, GV_URGENCY. Die Werte sind mit der Stimme David nachgemessen: Ihre Tonhöhe ändert sich nur zwischen -10 und 10, und über Tempo 7 wird ein Wort sehr kurz und deutlich leiser. Alle Stufen nutzen jetzt genau diesen Bereich.
+
+### Downloads
+- Sku-Ever-0.96.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.95.
+
 ## Sku-Ever 0.95 (20.12.2026)
 
 ### Kurzfassung

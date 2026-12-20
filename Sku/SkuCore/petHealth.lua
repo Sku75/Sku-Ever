@@ -163,30 +163,40 @@ end
 local GV_WORDS = {"one", "two", "three", "four", "five"}
 local GV_UNITS = {"player", "party1", "party2", "party3", "party4"} -- Blizzard's order: "one" is the player
 local GV_VOLUMES = {100, 80, 60, 40, 20}
-local GV_TIMEOUT = 10
+local GV_TIMEOUT = 14 -- longer than the longest pause (level 1, slowest frequency: 10.5 s)
 -- After a stop (Sku stops whatever speaks for a key press or a priority line) the number may be gone without any event:
 -- go on this many seconds later. The word itself is over by then, only its pause could still run.
 local GV_AFTER_STOP = 1.5
--- How urgent the voice gets (setting urgency): curve points {health, value}. rate and pitch are the SAPI scales, level is
--- the loudness in percent, pause the milliseconds after the number (Blizzard's frequency setting scales it), echo the
--- loudness of the same number said a second time (silent above the limit: the health is secret, so the second one is
--- always in the text and only its loudness can follow it).
+-- How urgent the voice gets (setting urgencyLevel, 1 .. 5): curve points {health, value}. rate and pitch are the SAPI
+-- scales, level is the loudness in percent, pause the milliseconds after the number (Blizzard's frequency setting scales
+-- it), echoes the loudness of the same number said again (silent above the limit: the health is secret, so the repetition
+-- is always in the text and only its loudness can follow it).
+-- Measured with David: the pitch stops at -10 and 10, and above rate 7 a word gets so short that it is also much quieter.
 local GV_URGENCY = {
 	{
-		rate = {{0, 9}, {1, -5}}, pitch = {{0, 24}, {1, -24}}, level = {{0, 100}, {1, 100}},
-		pause = {{0, 600}, {1, 4600}},
+		rate = {{0, 0}, {1, -5}}, pitch = {{0, 0}, {1, -10}}, level = {{0, 90}, {1, 60}},
+		pause = {{0, 1800}, {1, 7000}},
 	},
 	{
-		rate = {{0, 10}, {0.3, 8}, {0.5, 5}, {0.7, 0}, {1, -4}}, pitch = {{0, 24}, {0.3, 20}, {0.5, 10}, {0.7, -4}, {1, -20}},
-		level = {{0, 100}, {0.5, 100}, {0.7, 80}, {1, 60}}, pause = {{0, 100}, {0.3, 250}, {0.5, 900}, {0.7, 2200}, {1, 4000}},
+		rate = {{0, 3}, {1, -3}}, pitch = {{0, 6}, {1, -10}}, level = {{0, 100}, {1, 75}},
+		pause = {{0, 700}, {1, 4600}},
 	},
 	{
-		rate = {{0, 10}, {0.3, 8}, {0.5, 5}, {0.7, 0}, {1, -4}}, pitch = {{0, 24}, {0.3, 20}, {0.5, 10}, {0.7, -4}, {1, -20}},
-		level = {{0, 100}, {0.5, 100}, {0.7, 80}, {1, 60}}, pause = {{0, 50}, {0.3, 150}, {0.5, 600}, {0.7, 1900}, {1, 3700}},
-		echo = {{0, 100}, {0.4, 100}, {0.41, 0}, {1, 0}},
+		rate = {{0, 6}, {0.5, 3}, {0.7, 0}, {1, -3}}, pitch = {{0, 10}, {0.3, 8}, {0.5, 3}, {0.7, -3}, {1, -10}},
+		level = {{0, 100}, {0.5, 100}, {0.7, 90}, {1, 75}}, pause = {{0, 50}, {0.3, 250}, {0.5, 900}, {0.7, 2200}, {1, 4000}},
+	},
+	{
+		rate = {{0, 6}, {0.5, 4}, {0.7, 1}, {1, -3}}, pitch = {{0, 10}, {0.3, 9}, {0.5, 4}, {0.7, -2}, {1, -10}},
+		level = {{0, 100}, {0.5, 100}, {0.7, 90}, {1, 75}}, pause = {{0, 50}, {0.3, 150}, {0.5, 600}, {0.7, 1900}, {1, 3700}},
+		echoes = {{{0, 100}, {0.4, 100}, {0.41, 0}, {1, 0}}},
+	},
+	{
+		rate = {{0, 7}, {0.5, 6}, {0.7, 4}, {1, 0}}, pitch = {{0, 10}, {0.3, 10}, {0.5, 8}, {0.7, 3}, {1, -8}},
+		level = {{0, 100}, {1, 100}}, pause = {{0, 0}, {0.45, 0}, {0.5, 100}, {0.7, 500}, {1, 2000}},
+		echoes = {{{0, 100}, {0.7, 100}, {0.71, 0}, {1, 0}}, {{0, 100}, {0.45, 100}, {0.46, 0}, {1, 0}}},
 	},
 }
-local GV_URGENCY_DEFAULT = 2
+local GV_URGENCY_DEFAULT = 3
 -- Speed of the row (key SKU_KEY_DOMONITORPARTYHEALTH2CONTI), 1 slow .. 10 fast
 local GV_ROW_SPEEDS = 10
 local GV_ROW_SPEED_DEFAULT = 6
@@ -230,7 +240,12 @@ local function gvList()
 end
 
 local function gvUrgency()
-	local tValue = gvCfg().urgency
+	local tCfg = gvCfg()
+	if tCfg.urgency then -- 0.95 had three levels, now 2 to 4
+		tCfg.urgencyLevel = tCfg.urgencyLevel or tCfg.urgency + 1
+		tCfg.urgency = nil
+	end
+	local tValue = tCfg.urgencyLevel
 	return GV_URGENCY[tValue] and tValue or GV_URGENCY_DEFAULT
 end
 
@@ -265,8 +280,8 @@ local function gvNumberText(aWord, aEval, aWithPause)
 	local tKey, tSet = gvUrgency(), GV_URGENCY[gvUrgency()]
 	local tRate, tPitch = aEval(gvCurve("rate"..tKey, tSet.rate)), aEval(gvCurve("pitch"..tKey, tSet.pitch))
 	local tEcho = ""
-	if tSet.echo then
-		tEcho = string.format('<silence msec="40"/><volume level="%d">%s</volume>', aEval(gvCurve("echo"..tKey, tSet.echo)), aWord)
+	for x, tPoints in ipairs(tSet.echoes or {}) do
+		tEcho = string.format('%s<silence msec="40"/><volume level="%d">%s</volume>', tEcho, aEval(gvCurve("echo"..x.."/"..tKey, tPoints)), aWord)
 	end
 	local tPause = 0
 	if aWithPause then tPause = aEval(gvPauseCurve()) end
@@ -281,10 +296,7 @@ end
 
 local function gvStopped()
 	if not gvBusy then return end
-	if gvRowRunning then
-		gvRowRunning = false -- the key may start it again at once; the monitor waits for the row's end time
-		return
-	end
+	gvRowRunning = false -- the key may start the row again at once
 	local tUntil = GetTime() + GV_AFTER_STOP
 	if tUntil < gvBusyUntil then
 		gvBusyUntil = tUntil
@@ -390,7 +402,7 @@ local function gvSample()
 			tText = tText..gvNumberText(GV_WORDS[1], function(aCurve) return aCurve:Evaluate(tHealth) end, true)
 		end
 		return tText
-	end, 20)
+	end, 60)
 end
 
 -- Blizzard's volume is one setting for the whole account, Sku's switch is per character: remember the volume when
@@ -478,8 +490,13 @@ function SkuCore.GroupVoiceMenuBuilder(aParentEntry)
 		end
 	end
 
-	local tUrgencyNames = {Sku.deEn("Ruhig", "Calm", "Calme"), Sku.deEn("Dringend", "Urgent", "Urgent"),
-		Sku.deEn("Alarm, unter 40 Prozent doppelt", "Alarm, twice below 40 percent", "Alarme, deux fois sous 40 pour cent")}
+	local tUrgencyNames = {
+		Sku.deEn("Stufe 1, sehr ruhig", "Level 1, very calm", "Niveau 1, très calme"),
+		Sku.deEn("Stufe 2, ruhig", "Level 2, calm", "Niveau 2, calme"),
+		Sku.deEn("Stufe 3, dringend", "Level 3, urgent", "Niveau 3, urgent"),
+		Sku.deEn("Stufe 4, Alarm, unter 40 Prozent doppelt", "Level 4, alarm, twice below 40 percent", "Niveau 4, alarme, deux fois sous 40 pour cent"),
+		Sku.deEn("Stufe 5, extrem, unter 70 Prozent doppelt, unter 45 Prozent dreifach", "Level 5, extreme, twice below 70 percent, three times below 45 percent", "Niveau 5, extrême, deux fois sous 70 pour cent, trois fois sous 45 pour cent"),
+	}
 	local tUrgencyEntry = SkuOptions:InjectMenuItems(aParentEntry, {Sku.deEn("Dringlichkeit bei wenig Leben", "Urgency at low health", "Urgence à faible santé")}, SkuGenericMenuItem)
 	tUrgencyEntry.isSelect = true
 	tUrgencyEntry.dynamic = true
@@ -488,7 +505,7 @@ function SkuCore.GroupVoiceMenuBuilder(aParentEntry)
 	end
 	tUrgencyEntry.OnAction = function(self, aValue, aName)
 		for x, tName in ipairs(tUrgencyNames) do
-			if tName == aName then gvCfg().urgency = x end
+			if tName == aName then gvCfg().urgencyLevel = x end
 		end
 	end
 	tUrgencyEntry.BuildChildren = function(self)
