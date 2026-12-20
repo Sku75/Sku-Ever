@@ -2,6 +2,29 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.94 (20.12.2026)
+
+### Kurzfassung
+- Neu: Freundschaftsanfragen stehen im Menü Geselligkeit > Kontakte und lassen sich dort annehmen, ablehnen oder blockieren.
+- Neu: In der Freundesliste gibt es „Battle.net Freund hinzufügen“ für den BattleTag (mit Raute und Nummer). „freund hinzufügen“ bleibt für den Charakternamen.
+- Neu: Unter Kontakte steht „Mein BattleTag“, damit du ihn weitergeben kannst.
+- Neu: Bei reinen Spielfreunden gibt es „BattleTag-Anfrage senden“.
+- Behoben: Freunde ohne BattleTag werden mit ihrem Namen angezeigt.
+- Wer 0.93 hat: /reload reicht. Nur WoW Forever. Enthält alles aus 0.93.
+
+### Freundschaftsanfragen
+Was: Offene Anfragen mit Anzahl. Pro Anfrage „annehmen“, „ablehnen“ und „Anfragen blockieren“ (mit zweiter Bestätigung, nicht bei Spielfreund-Anfragen).
+Wie: SkuCore/friends.lua. Die Aktionen laufen als sichere Makros auf deinen Tastendruck, wie bei Blizzard selbst gesperrt für Addons.
+Grenzen: Blizzard gibt den Namen einer Anfrage nur geschützt heraus. Sku reicht ihn so an die Sprachausgabe weiter wie im Chat. Ob er dort wirklich gesprochen wird, ist noch nicht geprüft; sonst hörst du „Anfrage 1“, „Anfrage 2“. Annehmen, Ablehnen und Blockieren sind im Spiel noch nicht geprüft.
+
+### Freunde hinzufügen
+Was: Zwei getrennte Einträge für Battle.net-Freund (BattleTag) und Spielfreund (Charaktername). Nach der Eingabe bestätigst du mit Enter auf dem obersten Eintrag der Freundesliste.
+Grenzen: Die BattleTag-Anfrage an einen Spielfreund ist im Spiel noch nicht geprüft.
+
+### Downloads
+- Sku-Ever-0.94.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.93.
+
 ## Sku-Ever 0.93 (19.12.2026)
 
 ### Kurzfassung

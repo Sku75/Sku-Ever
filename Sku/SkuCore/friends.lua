@@ -176,6 +176,141 @@ function Friends:WHO_LIST_UPDATE()
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
+-- [Forever, 20.12.2026] A WoW friend ("title friend") in the Battle.net list can come without a BattleTag. Without a
+-- fallback the entry read "Bnet:  - online" (or the string concat failed on nil and took the whole friend list with it).
+-- accountName is no fallback: it can be a protected |K string that only Blizzard's font strings can show.
+local function tBnetName(aInfo, aIndex)
+   if aInfo.battleTag and aInfo.battleTag ~= "" then return aInfo.battleTag end
+   if Sku.isForever then
+      if C_BattleNet.GetCustomTitleFriendName and aInfo.bnetAccountID then
+         local tOk, tName = pcall(C_BattleNet.GetCustomTitleFriendName, aInfo.bnetAccountID)
+         if tOk and tName and tName ~= "" then return tName end
+      end
+   end
+   local tGame = aInfo.gameAccountInfo
+   if tGame and tGame.characterName and tGame.characterName ~= "" then return tGame.characterName end
+   if Sku.isForever and C_BattleNet.GetDefaultTitleWhisperTarget and aInfo.bnetAccountID then
+      local tOk, tName = pcall(C_BattleNet.GetDefaultTitleWhisperTarget, aInfo.bnetAccountID)
+      if tOk and tName and tName ~= "" then return tName end
+   end
+   return Sku.deEn("Freund ", "friend ", "ami ")..aIndex
+end
+
+local function tSay(aText)
+   SkuOptions.Voice:OutputStringBTtts(aText, true, true, 0.2, nil, nil, nil, 2)
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
+-- FRIEND REQUESTS (Forever) ---------------------------------------------------------------------------------------------------------
+-- Blizzard's "friend requests" tab of the social window. The calls go out as secure macros like the request itself
+-- (Friends.FriendRequestMacro). UNTESTED in game: there was no open request to try it with.
+-- Blizzard gives the name of a request only as a protected |K string. Sku's chat hands such names on to the speech
+-- output, which unmasks them (MaskBattleNetNames in SkuChat, "unmask bnet names" in SkuVoice); the same here. The number
+-- stays in front, so requests can be told apart even if the name is not spoken.
+local function tRequestName(aInvite, aIndex)
+   local tInfo
+   if C_BattleNet.GetAccountInfoByID then
+      local tOk, tResult = pcall(C_BattleNet.GetAccountInfoByID, aInvite.inviteID)
+      if tOk then tInfo = tResult end
+   end
+   local tNumber = Sku.deEn("Anfrage ", "request ", "demande ")..aIndex
+   if tInfo and tInfo.battleTag and tInfo.battleTag ~= "" then return tNumber..": "..tInfo.battleTag end
+   local tName = aInvite.accountName
+   if type(tName) == "string" and tName ~= "" then
+      return tNumber..": "..(tName:gsub("|K", "$skuk1"):gsub("|k", "$skuk2"))
+   end
+   return tNumber
+end
+
+local function tRefreshRequests()
+   C_Timer.After(0.8, function()
+      local tPos = SkuOptions.currentMenuPosition
+      local tAnchor = tPos and tPos.FindAncestorById and tPos:FindAncestorById("friendRequests")
+      if tAnchor then
+         tAnchor:OnSelect()
+         SkuOptions:VocalizeCurrentMenuName()
+      end
+   end)
+end
+
+local function tAddRequestAction(aParent, aLabel, aMacro, aSpoken)
+   local tEntry = SkuOptions:InjectMenuItems(aParent, {aLabel}, SkuGenericMenuItem)
+   tEntry.macrotext = aMacro
+   tEntry.secureMacro = true
+   tEntry.OnAction = function()
+      tSay(aSpoken)
+      tRefreshRequests()
+   end
+end
+
+local function tAddFriendRequest(aParent, aIndex)
+   local tInvite = C_BattleNet.GetFriendInviteInfo(aIndex)
+   if not tInvite or not tInvite.inviteID then return end
+   local tID = tInvite.inviteID
+   local tName = tRequestName(tInvite, aIndex)
+   local tLevels = Enum.BattleNetFriendLevel or {}
+   local tKind = ""
+   if tInvite.friendLevel == tLevels.Title then
+      tKind = Sku.deEn("Spielfreund", "WoW friend", "ami WoW")
+   elseif tInvite.friendLevel == tLevels.BattleTag then
+      tKind = "BattleTag"
+   elseif tInvite.friendLevel == tLevels.RealID then
+      tKind = "Real ID"
+   end
+
+   local tEntry = SkuOptions:InjectMenuItems(aParent, {tName..(tKind ~= "" and (" - "..tKind) or "")}, SkuGenericMenuItem)
+   tEntry.dynamic = true
+   local tText = tName.."\r\n"
+   if tKind ~= "" then tText = tText..tKind.."\r\n" end
+   if tInvite.creationTimestamp and tInvite.creationTimestamp > 0 then
+      tText = tText..date("%d.%m.%Y", tInvite.creationTimestamp).."\r\n"
+   end
+   tEntry.textFull = tText
+
+   tEntry.BuildChildren = function(self)
+      tAddRequestAction(self, Sku.deEn("annehmen", "accept", "accepter"),
+         string.format("/run BNAcceptFriendInvite(%d)", tID),
+         Sku.deEn("Anfrage angenommen", "request accepted", "demande acceptée"))
+      tAddRequestAction(self, Sku.deEn("ablehnen", "decline", "refuser"),
+         string.format("/run BNDeclineFriendInvite(%d)", tID),
+         Sku.deEn("Anfrage abgelehnt", "request declined", "demande refusée"))
+      -- like Blizzard: no blocking for WoW friend requests; a second Enter, because blocking stays
+      if tInvite.friendLevel ~= tLevels.Title then
+         local tBlock = SkuOptions:InjectMenuItems(self, {Sku.deEn("Anfragen blockieren", "block invites", "bloquer les demandes")}, SkuGenericMenuItem)
+         tBlock.dynamic = true
+         tBlock.BuildChildren = function(self2)
+            tAddRequestAction(self2, Sku.deEn("wirklich blockieren", "really block", "vraiment bloquer"),
+               string.format("/run C_BattleNet.SetBlocked(%d, true) BNDeclineFriendInvite(%d)", tID, tID),
+               Sku.deEn("blockiert", "blocked", "bloqué"))
+         end
+      end
+   end
+end
+
+local function tAddSocialAccountEntries(aParent)
+   local tCount = BNGetNumFriendInvites() or 0
+   local tRequests = SkuOptions:InjectMenuItems(aParent, {Sku.deEn("Freundschaftsanfragen", "friend requests", "demandes d'ami")..(tCount > 0 and (" "..tCount) or "")}, SkuGenericMenuItem)
+   tRequests.dynamic = true
+   tRequests.id = "friendRequests"
+   tRequests.BuildChildren = function(self)
+      local tNum = BNGetNumFriendInvites() or 0
+      if tNum == 0 then
+         SkuOptions:InjectMenuItems(self, {Sku.deEn("keine Anfragen", "no requests", "aucune demande")}, SkuGenericMenuItem)
+         return
+      end
+      for x = 1, tNum do
+         tAddFriendRequest(self, x)
+      end
+   end
+
+   -- the own BattleTag, to tell it to others (Blizzard shows it at the top of the social window)
+   local _, tOwnTag = BNGetInfo()
+   if tOwnTag and tOwnTag ~= "" then
+      SkuOptions:InjectMenuItems(aParent, {Sku.deEn("Mein BattleTag: ", "my BattleTag: ", "mon BattleTag : ")..tOwnTag}, SkuGenericMenuItem)
+   end
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
 local function tAddFriendSubmenu(aParent, aIndex, aOnline, aIsBnet)
    local tNewMenuEntry = SkuOptions:InjectMenuItems(aParent, {L["edit note"]}, SkuGenericMenuItem)
    tNewMenuEntry.isSelect = true
@@ -257,6 +392,20 @@ local function tAddFriendSubmenu(aParent, aIndex, aOnline, aIsBnet)
          end
       end
 
+   end
+
+   -- Forever: a WoW friend can be asked to become a BattleTag friend (Blizzard's friend menu has the same)
+   if Sku.isForever and aIsBnet then
+      local accountInfo = C_BattleNet.GetFriendAccountInfo(aIndex)
+      local tLevels = Enum.BattleNetFriendLevel or {}
+      if accountInfo and accountInfo.bnetAccountID and accountInfo.friendLevel and accountInfo.friendLevel == tLevels.Title then
+         local tUp = SkuOptions:InjectMenuItems(aParent, {Sku.deEn("BattleTag-Anfrage senden", "send BattleTag request", "envoyer une demande BattleTag")}, SkuGenericMenuItem)
+         tUp.macrotext = string.format("/run BNSendFriendInviteByID(%d)", accountInfo.bnetAccountID)
+         tUp.secureMacro = true
+         tUp.OnAction = function()
+            tSay(tRequestSentText())
+         end
+      end
    end
 
    -- [Fix Nr9] "entfernen" jetzt als letzter Eintrag, ausserhalb des Online-Guards
@@ -417,9 +566,9 @@ local function tAddBnetFriend(aParent, aIndex, aOnline)
       BNET_CLIENT_ARCLIGHT	GRY	Warcraft Arclight Rumble
    ]]
    if accountInfo and accountInfo.gameAccountInfo and accountInfo.gameAccountInfo.isOnline == true and aOnline == true then
-      local tNewMenuEntry = SkuOptions:InjectMenuItems(aParent, {"Bnet: "..accountInfo.battleTag.." - online"}, SkuGenericMenuItem)
+      local tNewMenuEntry = SkuOptions:InjectMenuItems(aParent, {"Bnet: "..tBnetName(accountInfo, aIndex).." - online"}, SkuGenericMenuItem)
       tNewMenuEntry.dynamic = true
-      local tText = accountInfo.battleTag.."\r\n"
+      local tText = tBnetName(accountInfo, aIndex).."\r\n"
       if accountInfo.isDND == true then
          tText = tText.."DND "
       end
@@ -459,9 +608,9 @@ local function tAddBnetFriend(aParent, aIndex, aOnline)
       end
 
    elseif accountInfo and accountInfo.gameAccountInfo and accountInfo.gameAccountInfo.isOnline ~= true and aOnline ~= true then
-      local tNewMenuEntry = SkuOptions:InjectMenuItems(aParent, {"Bnet: "..accountInfo.battleTag.." - offline"}, SkuGenericMenuItem)
+      local tNewMenuEntry = SkuOptions:InjectMenuItems(aParent, {"Bnet: "..tBnetName(accountInfo, aIndex).." - offline"}, SkuGenericMenuItem)
       tNewMenuEntry.dynamic = true
-      local tText = accountInfo.battleTag.."\r\n"
+      local tText = tBnetName(accountInfo, aIndex).."\r\n"
       if accountInfo.note and accountInfo.note ~= "" then
          tText = tText..L["note"]..": "..accountInfo.note
       end
@@ -744,36 +893,49 @@ function Friends:FriendsMenuBuilder()
                SkuOptions.Voice:OutputStringBTtts(tRequestSentText(), true, true, 0.1, nil, nil, nil, 1)
             end
          end
-         local tNewMenuEntry = SkuOptions:InjectMenuItems(self, {L["add friend"]}, SkuGenericMenuItem)
-         tNewMenuEntry.isSelect = true
-         tNewMenuEntry.OnAction = function(self)
-            SkuOptions:EditBoxShow("", function(self)
-               local tText = self:GetText()
-               if Sku.isForever then
-                  -- the whole text is the character name (with surname) or BattleTag
-                  gPendingFriendName = tText and select(2, Friends.FriendRequestMacro(tText))
-                  if gPendingFriendName and C_FriendList.GetFriendInfo(gPendingFriendName) then
-                     SkuOptions.Voice:OutputStringBTtts(ERR_FRIEND_ALREADY_S:format(gPendingFriendName), true, true, 0.1, nil, nil, nil, 1)
-                     gPendingFriendName = nil
-                  end
-               elseif tText and tText ~= "" then
-                  C_FriendList.AddFriend(tText)
-               end
-               PlaySound(89)
-               C_Timer.After(0.65, function()
+         -- Forever has two kinds of friends: BattleTag (Battle.net) and WoW friend (character name)
+         local function tAddFriendEntry(aLabel, aPrompt, aNeedTag)
+            local tEntry = SkuOptions:InjectMenuItems(self, {aLabel}, SkuGenericMenuItem)
+            tEntry.isSelect = true
+            tEntry.OnAction = function()
+               SkuOptions:EditBoxShow("", function(self)
+                  local tText = self:GetText()
                   if Sku.isForever then
-                     -- lands on the confirm entry, the first child of the friend list
-                     local tAnchor = SkuOptions.currentMenuPosition:FindAncestorById("friendsList")
-                     if tAnchor then tAnchor:OnSelect() end
-                  else
-                     SkuOptions.currentMenuPosition.parent:OnSelect()
+                     -- the whole text is the character name (with surname) or BattleTag
+                     gPendingFriendName = tText and select(2, Friends.FriendRequestMacro(tText))
+                     if aNeedTag and gPendingFriendName and not gPendingFriendName:find("[#@]") then
+                        gPendingFriendName = nil
+                        tSay(Sku.deEn("Kein BattleTag. Er braucht Raute und Nummer", "not a BattleTag. It needs a hash sign and a number", "pas un BattleTag. Il faut un dièse et un numéro"))
+                     end
+                     if gPendingFriendName and C_FriendList.GetFriendInfo(gPendingFriendName) then
+                        tSay(ERR_FRIEND_ALREADY_S:format(gPendingFriendName))
+                        gPendingFriendName = nil
+                     end
+                  elseif tText and tText ~= "" then
+                     C_FriendList.AddFriend(tText)
                   end
-                  SkuOptions:VocalizeCurrentMenuName()
+                  PlaySound(89)
+                  C_Timer.After(0.65, function()
+                     if Sku.isForever then
+                        -- lands on the confirm entry, the first child of the friend list
+                        local tAnchor = SkuOptions.currentMenuPosition:FindAncestorById("friendsList")
+                        if tAnchor then tAnchor:OnSelect() end
+                     else
+                        SkuOptions.currentMenuPosition.parent:OnSelect()
+                     end
+                     SkuOptions:VocalizeCurrentMenuName()
+                  end)
                end)
-            end)					
-            SkuOptions.Voice:OutputStringBTtts(L["name eingeben und Enter drücken"], true, true, 0.2, nil, nil, nil, 2)
+               SkuOptions.Voice:OutputStringBTtts(aPrompt, true, true, 0.2, nil, nil, nil, 2)
+            end
          end
-         
+
+         if Sku.isForever then
+            tAddFriendEntry(Sku.deEn("Battle.net Freund hinzufügen", "add Battle.net friend", "ajouter un ami Battle.net"),
+               Sku.deEn("BattleTag mit Raute und Nummer eingeben und Enter drücken", "enter the BattleTag with hash sign and number and press Enter", "saisissez le BattleTag avec dièse et numéro et appuyez sur Entrée"), true)
+         end
+         tAddFriendEntry(L["add friend"], L["name eingeben und Enter drücken"])
+
          local tNumFriends = C_FriendList.GetNumFriends()
          for x = 1, tNumFriends do
             tAddWowFriend(self, x, true)
@@ -790,6 +952,10 @@ function Friends:FriendsMenuBuilder()
          end      
       end
       
+      if Sku.isForever and C_BattleNet then
+         tAddSocialAccountEntries(self)
+      end
+
       -- Forever: recently met players (Blizzard's "Recent Allies" tab, C_RecentAllies).
       -- Not asked for the data here: TryRequestRecentAlliesData is locked for addons (HasRestrictions).
       if Sku.isForever and C_RecentAllies.IsSystemEnabled() then
