@@ -2,6 +2,35 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.95 (20.12.2026)
+
+### Kurzfassung
+- Neu: Die Gruppenansage für Heiler mit Sku-Stimme. Sku sagt die Nummer des Gruppenmitglieds an, und du hörst, wie es ihm geht: Je weniger Leben, desto höher, schneller und öfter.
+- Neu: Nummernblock-Komma sagt die ganze Gruppe einmal der Reihe nach an, auch bei vollem Leben.
+- Neu: Die Taste ö schaltet zwischen Gruppenansage und Einzelansage um.
+- Geändert: Blizzards Gruppenmonitor wird pro Charakter gemerkt. Er ist nach dem Update bei jedem Charakter zuerst aus. Schalte ihn dort, wo du ihn brauchst, mit ö ein.
+- Wer 0.94 hat: /reload reicht. Nur WoW Forever. Enthält alles aus 0.94.
+
+### Gruppenansage mit Sku-Stimme
+Was: Im Menü Monitor > Gesundheit und Ressourcen > „Gruppen Gesundheit Sku Stimme“ stellst du „Aktiviert“ auf Ja (pro Charakter, ab Werk aus). „one“ bist du, „two“ bis „five“ sind die anderen. Wer angesagt wird, entscheidet weiter Blizzards Gruppenmonitor mit deinem Schwellenwert. Dazu gibt es Stimme, Lautstärke und „Dringlichkeit bei wenig Leben“ mit drei Stufen: Ruhig, Dringend (eingestellt) und Alarm. Alarm sagt die Nummer unter 40 Prozent doppelt. „Hörprobe von vollem zu wenig Leben“ spielt 100, 70, 50, 30 und 10 Prozent vor, auch ohne Gruppe.
+Wie: SkuCore/petHealth.lua. Das Leben ist auf Forever für Addons geheim; es läuft nur durch Kurven in die Steuerbefehle der Sprachausgabe. Blizzards eigene Ansage wird dabei stumm geschaltet. Die Nummern laufen über SkuVoice:SpeakOverlap (Libs/SkuVoice-1.0) neben Skus Warteschlange, damit Chat und andere Ansagen nicht auf die Pausen warten.
+Grenzen: Bricht Sku für eine wichtige Ansage oder einen Tastendruck die Sprache ab, macht die Gruppenansage nach etwa 1,5 Sekunden weiter.
+
+### Ganze Gruppe auf Tastendruck
+Was: Nummernblock-Komma sagt alle an, die da sind und leben. Die Tonhöhe folgt dem Leben, das Tempo ist für alle gleich. „Geschwindigkeit der Gruppenreihe“ geht von 1 bis 10, eingestellt ist 6. Solange die Reihe läuft, wartet die Gruppenansage. Es ist die Taste „Monitor Gruppe fortlaufende Ausgabe auslösen“, die auf Forever bisher keine Funktion hatte. Sie geht auch, wenn die Sku-Stimme nicht aktiviert ist.
+
+### Gruppenmonitor pro Charakter
+Was: Bisher galt Blizzards Gruppenmonitor für das ganze Konto. Jetzt merkt sich Sku An, Aus und Schwellenwert pro Charakter. Die Taste „Gruppenansage und Einzelansage umschalten“ schaltet ihn um; beim ersten Einschalten nimmt sie den Schwellenwert, den dein Konto vorher hatte. Bei „Einzelansage“ spricht Blizzard wieder dein eigenes Leben.
+Grenzen: Blizzards Stimme und Lautstärke des Gruppenmonitors gelten weiter für das ganze Konto.
+
+### Startbelegung der zwei Tasten
+Was: Beide Tasten werden einmal pro Profil belegt, bei neuen und bei vorhandenen Installationen. Hat die Taste bei dir schon eine andere Aufgabe oder hast du selbst etwas belegt, ändert Sku nichts. Das Nummernblock-Komma war bisher die Zweittaste für „Ziel helfen“; das liegt weiter auf R. Ändern kannst du beides unter Sku Tastenbelegung > Monitor und Kampf.
+Wie: SkuKeyBindsApplyFreeKeys in SkuZOptions/SkuKeyBinds.lua.
+
+### Downloads
+- Sku-Ever-0.95.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.94.
+
 ## Sku-Ever 0.94 (20.12.2026)
 
 ### Kurzfassung

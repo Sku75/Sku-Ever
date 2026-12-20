@@ -2343,8 +2343,12 @@ function SkuCore:OnEnable()
 			SkuCore.TurnToUnit:TurnToUnitTurn180()
 		end
 
-		if not Sku.isForever and SkuOptions:SkuKeyBindsMatchKey(aKey, "SKU_KEY_DOMONITORPARTYHEALTH2CONTI") then
-			SkuCore.Aq:MonitorPartyHealth2Conti()
+		if SkuOptions:SkuKeyBindsMatchKey(aKey, "SKU_KEY_DOMONITORPARTYHEALTH2CONTI") then
+			if Sku.isForever then
+				SkuCore:GroupVoiceRow()
+			else
+				SkuCore.Aq:MonitorPartyHealth2Conti()
+			end
 		end
 
 

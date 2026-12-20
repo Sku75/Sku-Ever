@@ -2402,6 +2402,11 @@ function Aq:MonitorMenuBuilder()
 				SkuOptions:MakeInPlaceToggle(tHunger, L["Yes"], L["No"])
 			end)
 			tSection(Sku.deEn("Gruppen Gesundheit Blizzard Monitor", "Party health Blizzard monitor", "Santé du groupe moniteur Blizzard"), tCAA("partyHealth"))
+			tSection(Sku.deEn("Gruppen Gesundheit Sku Stimme", "Party health Sku voice", "Santé du groupe voix Sku"), function(s)
+				if SkuCore.InjectSkuKeyEntry then SkuCore:InjectSkuKeyEntry(s, "SKU_KEY_GROUPMONITOR") end
+				if SkuCore.InjectSkuKeyEntry then SkuCore:InjectSkuKeyEntry(s, "SKU_KEY_DOMONITORPARTYHEALTH2CONTI") end
+				if SkuCore.GroupVoiceMenuBuilder then SkuCore.GroupVoiceMenuBuilder(s) end
+			end)
 			tSection(Sku.deEn("Eigene Debuffs Blizzard Monitor", "Own debuffs Blizzard monitor", "Affaiblissements personnels moniteur Blizzard"), tCAA("debuffs"))
 		end
 	end

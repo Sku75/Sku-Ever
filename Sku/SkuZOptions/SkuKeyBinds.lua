@@ -223,9 +223,18 @@ SkuOptions.skuDefaultKeyBindings = {
    ["SKU_KEY_TARGETHEALTH"] = {key = "", object = "SkuCoreControlOption1", script = "OnHide",},
    -- Pet health (SkuCore/petHealth.lua); dispatched in the main frame like SKU_KEY_TARGETHEALTH.
    ["SKU_KEY_PETHEALTH"] = {key = "", object = "SkuOptions", func = "CreateMainFrame",},
+   -- Forever: Blizzard party monitor on/off per character (SkuCore/petHealth.lua)
+   ["SKU_KEY_GROUPMONITOR"] = {key = "", object = "SkuOptions", func = "CreateMainFrame",},
 
    
 }
+-- Forever only: start keys of the party health voice (SkuCore/petHealth.lua), given once and only if the key is free
+-- (SkuKeyBindsApplyFreeKeys). freeKeyOver: a game command that may lose this key because it has another one.
+if Sku.isForever then
+   SkuOptions.skuDefaultKeyBindings["SKU_KEY_GROUPMONITOR"].freeKey = "ö"
+   SkuOptions.skuDefaultKeyBindings["SKU_KEY_DOMONITORPARTYHEALTH2CONTI"].freeKey = "NUMPADDECIMAL"
+   SkuOptions.skuDefaultKeyBindings["SKU_KEY_DOMONITORPARTYHEALTH2CONTI"].freeKeyOver = "ASSISTTARGET"
+end
 -- Forever only: the function behind this key exists only there (SkuCore/petFeed.lua).
 if Sku.isForever then
    SkuOptions.skuDefaultKeyBindings["SKU_KEY_FEEDPET"] = {key = "", object = "SkuCore", func = "UpdateFeedPetBinding",}
@@ -265,7 +274,58 @@ end
 ---------------------------------------------------------------------------------------------------------------------------------------
 function SkuOptions:SkuKeyBindsResetBindings()
    SkuSettings:Sub("SkuOptions").SkuKeyBinds = {}
+   SkuSettings:Sub("SkuOptions").freeKeysGiven = nil
    SkuOptions:SkuKeyBindsUpdate()
+   SkuOptions:SkuKeyBindsApplyFreeKeys()
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
+-- Gives every binding with a freeKey that key, once per profile: not if the player has set a key there already, and not
+-- if the key does something else, for Sku or for the game. What the player deletes later stays deleted.
+function SkuOptions:SkuKeyBindsApplyFreeKeys()
+   if not Sku.isForever or InCombatLockdown() then return end
+   local tOptions = SkuSettings:Sub("SkuOptions")
+   if not tOptions.SkuKeyBinds then return end
+   tOptions.freeKeysGiven = tOptions.freeKeysGiven or {}
+   local tChanged
+   for tConst, tDefault in pairs(SkuOptions.skuDefaultKeyBindings) do
+      local tEntry, tKey = tOptions.SkuKeyBinds[tConst], tDefault.freeKey
+      if tKey and tEntry and not tOptions.freeKeysGiven[tConst] then
+         tOptions.freeKeysGiven[tConst] = true
+         if (tEntry.key or "") == "" and (tEntry.key2 or "") == "" then
+            local tUpper = (tKey == "ö") and "Ö" or tKey -- string.upper does not know umlauts
+            local tCommand = SkuCore:CheckBound(tKey) or SkuCore:CheckBound(tUpper)
+            if tCommand and tCommand == tDefault.freeKeyOver and select("#", GetBindingKey(tCommand)) > 1 then
+               tCommand = nil
+            end
+            if not tCommand and not SkuOptions:SkuKeyBindsCheckBound(tKey) and not SkuOptions:SkuKeyBindsCheckBound(tUpper) then
+               tEntry.key = tKey
+               tChanged = true
+            end
+         end
+      end
+   end
+   if tChanged then SkuOptions:SkuKeyBindsUpdate() end
+end
+
+-- After login, when the game's own bindings are known; in combat no key can be bound, so then after it.
+if Sku.isForever then
+   local tFrame = CreateFrame("Frame")
+   tFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+   tFrame:SetScript("OnEvent", function(self, aEvent)
+      self:UnregisterEvent(aEvent)
+      if aEvent == "PLAYER_REGEN_ENABLED" then
+         SkuOptions:SkuKeyBindsApplyFreeKeys()
+         return
+      end
+      C_Timer.After(6, function()
+         if InCombatLockdown() then
+            self:RegisterEvent("PLAYER_REGEN_ENABLED")
+         else
+            SkuOptions:SkuKeyBindsApplyFreeKeys()
+         end
+      end)
+   end)
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------

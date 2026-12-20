@@ -544,6 +544,12 @@ local tClientGateStrikes = 0
 -- nothing more, so this measures SILENCE and gives up after tForeignSilenceMax.
 local mForeign = { id = nil, at = 0 }
 local tForeignSilenceMax = 8
+-- Speech of Sku's own that runs BESIDE the queue (SpeakText with overlap, SkuVoice:SpeakOverlap: the party health
+-- numbers, which carry seconds of silence). It must not count as foreign, or every waiting line would wait for that
+-- silence. awaitingAt = handed over, STARTED not seen yet; for that moment nothing else is handed over, so the next
+-- STARTED is its own. A stop (which reports nothing more) is seen by the hook in SpeakOverlap.
+local mOverlap = { id = nil, awaitingAt = nil, onDone = nil, onStop = nil, hooked = false }
+local tOverlapStartMax = 0.5
 -- Highest utterance id seen in a STARTED. The client counts up per SpeakText,
 -- so an id below it was handed over before ours. nil until the first STARTED.
 -- ★On the bridge every id is 0: "older" therefore also requires "not equal".
@@ -583,6 +589,12 @@ local function ForeignClear(aWhy)
 end
 
 local function ForeignBusy(aNow)
+	if mOverlap.awaitingAt then
+		if (aNow - mOverlap.awaitingAt) <= tOverlapStartMax then
+			return true
+		end
+		mOverlap.awaitingAt = nil
+	end
 	if mForeign.id == nil then
 		return false
 	end
@@ -979,6 +991,31 @@ function SkuVoice:SpeakSecretText(aFormat, ...)
 	SkuVoice:OutputStringBTtts(SECRET_MARKER, true, true, 0.2, nil, nil, nil, 2)
 end
 
+-- Speaks a text beside the queue: it neither waits for Sku's other speech nor holds it back. The text may be secret.
+-- aOnDone is called when it has finished or failed, aOnStop when a StopSpeakingText was sent while it was in the client
+-- (it may be gone then, without any further event). Returns false, without speaking, while one of Sku's own lines has
+-- been handed over and not started yet: the two could not be told apart.
+function SkuVoice:SpeakOverlap(aVoiceID, aText, aVolume, aOnDone, aOnStop)
+	local tNow = GetTime()
+	if ClientGateBusy(tNow) and mClientGate.awaitingId then
+		return false
+	end
+	if not mOverlap.hooked then
+		mOverlap.hooked = true
+		hooksecurefunc(C_VoiceChat, "StopSpeakingText", function()
+			if (mOverlap.id ~= nil or mOverlap.awaitingAt) and mOverlap.onStop then
+				mOverlap.onStop()
+			end
+		end)
+	end
+	mOverlap.id = nil
+	mOverlap.awaitingAt = tNow
+	mOverlap.onDone = aOnDone
+	mOverlap.onStop = aOnStop
+	C_VoiceChat.SpeakText(aVoiceID, aText, 0, aVolume, true)
+	return true
+end
+
 function SkuVoice:Create()
 	local f = CreateFrame("Frame", "SkuVoiceMainFrame", UIParent)
 	f:RegisterEvent("VOICE_CHAT_TTS_PLAYBACK_FINISHED")
@@ -1015,6 +1052,10 @@ function SkuVoice:Create()
 			if mClientGate.outstanding and mClientGate.id ~= nil and tDoneId == mClientGate.id then
 				ClientGateReset()
 				tClientGateFreedAt = GetTime()
+			elseif mOverlap.id ~= nil and tDoneId == mOverlap.id then
+				mOverlap.id = nil
+				if mOverlap.onDone then mOverlap.onDone() end
+				return
 			elseif mForeign.id ~= nil and tDoneId == mForeign.id then
 				ForeignClear("finished")
 			end
@@ -1043,6 +1084,14 @@ function SkuVoice:Create()
 			-- [v43.7] Ours or foreign? See mForeign. The bridge reports id 0 for
 			-- everything, so "older" is strictly-less and never fires there.
 			local tStartedId = ...
+			if mOverlap.awaitingAt and not mClientGate.awaitingId then
+				mOverlap.awaitingAt = nil
+				mOverlap.id = tStartedId
+				if type(tStartedId) == "number" and (tMaxSeenId == nil or tStartedId > tMaxSeenId) then
+					tMaxSeenId = tStartedId
+				end
+				return
+			end
 			local tIsForeign = not mClientGate.awaitingId
 			if not tIsForeign and type(tStartedId) == "number" and type(mClientGate.maxIdBefore) == "number"
 				and tStartedId < mClientGate.maxIdBefore then

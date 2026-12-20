@@ -931,7 +931,7 @@ SkuCore.Keys.SkuDefaultBindings = {
 		["ASSISTTARGET"] = {
 			["key1"] = "R",
 			["index"] = 150,
-			["key2"] = "NUMPADDECIMAL",
+			-- NUMPADDECIMAL belongs to the group row now (SkuZOptions/SkuKeyBinds.lua, freeKey)
 		},
 		["INTERACTTARGET"] = {
 			["key1"] = "G",

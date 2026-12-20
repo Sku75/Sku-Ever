@@ -3238,6 +3238,7 @@ function SkuCore:MenuBuilder(aParentEntry)
 				-- "audio menu quick access 1/2"; they are named bindings now.
 				"SKU_KEY_NAVWAYPOINTSQUICK", "SKU_KEY_NAVROUTEDESTINATIONSQUICK", }, },
 			{ label = L["Monitor und Kampf"], members = {
+				"SKU_KEY_GROUPMONITOR",
 				"SKU_KEY_ENABLEPARTYRAIDHEALTHMONITOR", "SKU_KEY_DOMONITORPARTYHEALTH2CONTI", "SKU_KEY_GROUPMEMBERSRANGECHECK",
 				"SKU_KEY_COMBATMONSETFOLLOWTARGET", "SKU_KEY_COMBATMONOUTPUTNUMBERINCOMBAT", "SKU_KEY_NEXTCOMBATENEMY", }, },
 			{ label = L["Würfeln"], members = {
