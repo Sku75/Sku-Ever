@@ -2411,7 +2411,9 @@ if Sku.isForever and SkuNav.ProcessPlayerDead then
 		local tGhost = UnitIsGhost("player")
 		if not tGhost then tCorpseTried, tPending = false, false end
 		local tSet = SkuSettings:Sub("SkuNav")
-		local tFree = tSet.selectedWaypoint == "" and tSet.metapathFollowing ~= true
+		-- [Engine 19.2] dying while a route is being followed: PLAYER_DEAD only deselects, metapathFollowing stays set until Sku ends
+		-- that route itself in the call below. So only the selection counts here.
+		local tFree = tSet.selectedWaypoint == ""
 		local r = tSkuDead(self, ...)
 		local tQuick = L["Quick waypoint"] .. ";4"
 		local tOnLine = tSet.selectedWaypoint == tQuick and tSet.metapathFollowing ~= true

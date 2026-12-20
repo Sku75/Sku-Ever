@@ -2,6 +2,21 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.97 (20.12.2026)
+
+### Kurzfassung
+- Behoben: Wer in einem neuen Gebiet mit laufender Route gestorben ist, bekam nur die Luftlinie zur Leiche. Jetzt kommt auch dann die Route zur Leiche.
+- Wer 0.96 hat: /reload reicht. Nur WoW Forever.
+
+### Weg zur Leiche
+Was: In den neuen Gebieten führt Sku dich als Geist auf einer Route zu deiner Leiche, auch wenn beim Tod noch eine andere Route lief.
+Wie: SkuNav/EngineRoute.lua, Engine 19.2.
+Grenzen: Ohne Spiel nachgestellt und geprüft. Ein neuer Tod mit laufender Route ist im Spiel noch nicht bestätigt.
+
+### Downloads
+- Sku-Ever-0.97.zip, Sku-Ever-Spielordner.zip und SkuPacks.zip sind neu.
+- Die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.96.
+
 ## Sku-Ever 0.96 (20.12.2026)
 
 ### Kurzfassung
