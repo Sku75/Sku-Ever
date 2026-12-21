@@ -2,6 +2,27 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.98 (21.12.2026)
+
+### Kurzfassung
+- Neu: Im Berufe-Fenster gibt es den Schalter "Filter Graue Rezepte ausblenden". Rezepte ohne Skillgewinn verschwinden aus der Liste.
+- Behoben: Manche Ziele, zum Beispiel das Havarierte Ruderboot in Feralas, hatten "keine Route gefunden", obwohl ein Weg existiert. Jetzt endet die Route am nächsten Wegpunkt.
+- Wer 0.97 hat: /reload reicht. Nur WoW Forever.
+
+### Berufe-Fenster: Graue Rezepte ausblenden
+Was: Unter "Filter Ressourcen vorhanden" steht der neue Schalter. Enter schaltet um, der Cursor bleibt stehen. Mit dem Filter verschwinden graue Rezepte und Kategorien, die dadurch leer werden. Der Schalter ist standardmäßig aus und wird pro Charakter und Beruf gemerkt.
+Wie: SkuCore/professionsForever.lua.
+Grenzen: Im Spiel an Lederverarbeitung geprüft. Ob die Einstellung nach /reload erhalten bleibt, ist noch nicht bestätigt.
+
+### Ziele ohne Wegpunkt in der Nähe
+Was: Hat ein Ziel keinen Wegpunkt direkt an seiner Stelle und auch keine Bodenhöhe genau dort (zum Beispiel ein Boot am Ufer), endet die Route jetzt am nächsten Wegpunkt, bis 15 Yard vom Ziel. Ziele mit Wegpunkt oder Bodenhöhe ändern sich nicht.
+Wie: SkuNav/EngineRoute.lua, Engine 19.3.
+Grenzen: Im Spiel bestätigt für das Ruderboot in Feralas (Quest 4125). In 600 zufälligen Zielen von Feralas hat sich keine bestehende Route geändert, drei Ziele sind neu erreichbar. Andere Gebiete sind nicht einzeln nachgeprüft.
+
+### Downloads
+- Sku-Ever-0.98.zip, Sku-Ever-Spielordner.zip und SkuPacks.zip sind neu.
+- Die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.97.
+
 ## Sku-Ever 0.97 (20.12.2026)
 
 ### Kurzfassung

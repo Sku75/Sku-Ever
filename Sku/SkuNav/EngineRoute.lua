@@ -19,6 +19,7 @@ local L = Sku.L
 local Engine = {}
 SkuNav.Engine = Engine
 
+local TARGET_FALLBACK_YD = 15   -- [Engine 19.3] nearest bound node for a target without node and floor, at most this far from it (yd)
 local HEIGHT_RADIUS = 12      -- yd: Sku waypoints this close to the player tell the floor
 local HEIGHT_CELL = 20
 local TARGET_SKU_RADIUS = 30  -- yd: a Sku waypoint this close to a target that Sku can reach = Sku has a route there
@@ -1439,6 +1440,14 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 		for _, band in ipairs(tBands) do
 			local goal = N.Bind(aTx, aTy, (band.zMin + band.zMax) / 2)
 			if goal then tGoals[#tGoals + 1] = goal end
+		end
+		-- [Engine 19.3] a target with no node of its own AND no floor at its exact point (a boat on the shore: the map has a hole under
+		-- the model, ground all around) had no goal at all and the answer was "no route" although the way to the spot exists. Then the
+		-- node the engine binds nearest to the target counts as the goal, when it lies within TARGET_FALLBACK_YD of the target.
+		-- Only for a target that would otherwise have no goal: a target with a node or a floor is never changed.
+		if #tGoals == 0 and not best then
+			local goal = N.Bind(aTx, aTy, aTargetZ or (tCat and tCat[8]) or nil)
+			if goal and (goal.airDistance or 1e9) <= TARGET_FALLBACK_YD then tGoals[1] = goal end
 		end
 		best = tShortestOf(start, tGoals, best)
 		return best

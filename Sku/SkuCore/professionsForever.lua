@@ -83,8 +83,29 @@ end
 ---------------------------------------------------------------------------------------------------------------------------------------
 -- The recipe list as a flat list of headers (skillType "header") and recipes
 -- { index = recipeID, name, skillType = difficulty, avail = count, kind }.
+-- [Filter grey recipes] Switch per character and profession (default off): recipes without skill gain (grey = trivial) are
+-- left out of the list. The key is the same one the other recipe filter uses (profession name).
+local function tProfKey()
+	local tBase = C_TradeSkillUI.GetBaseProfessionInfo()
+	if tBase and type(tBase.professionName) == "string" and tBase.professionName ~= "" then return tBase.professionName end
+	return "ProfessionsFrame"
+end
+function SkuCore:GetHideGreyFilterState(aProf)
+	local t = SkuSettings and SkuSettings:Sub("SkuCore", nil, "char")
+	if not t then return false end
+	t.hideGreyRecipes = t.hideGreyRecipes or {}
+	return t.hideGreyRecipes[aProf] == true
+end
+function SkuCore:SetHideGreyFilterState(aProf, aVal)
+	local t = SkuSettings and SkuSettings:Sub("SkuCore", nil, "char")
+	if not t then return end
+	t.hideGreyRecipes = t.hideGreyRecipes or {}
+	t.hideGreyRecipes[aProf] = aVal and true or nil
+end
+
 function SkuCore:ReadProfessionsList()
 	local tList = {}
+	local tHideGrey = SkuCore:GetHideGreyFilterState(tProfKey())
 	local tIds = C_TradeSkillUI.GetFilteredRecipeIDs()
 	-- For some professions (skinning: "Sonnen") GetFilteredRecipeIDs gives 0 although GetAllRecipeIDs knows the
 	-- recipes (Blizzard's window filter acts before the list is there). Then take all recipes; only learned ones
@@ -101,7 +122,8 @@ function SkuCore:ReadProfessionsList()
 	for _, tId in ipairs(tIds) do
 		local tInfo = C_TradeSkillUI.GetRecipeInfo(tId)
 		-- learned recipes only; Blizzard's filter "show unlearned" must not fill the menu
-		if tInfo and tInfo.learned ~= false and type(tInfo.name) == "string" and tInfo.name ~= "" then
+		if tInfo and tInfo.learned ~= false and type(tInfo.name) == "string" and tInfo.name ~= ""
+			and not (tHideGrey and tInfo.relativeDifficulty == Enum.TradeskillRelativeDifficulty.Trivial) then
 			local tCatName = ""
 			if tInfo.categoryID then
 				local tCat = C_TradeSkillUI.GetCategoryInfo(tInfo.categoryID)
@@ -584,6 +606,25 @@ function SkuCore:Build_ProfessionsFrame(aParentChilds)
 	local tProf = tProfName or tFrameName
 	local tFilterOn = SkuCore:GetResourceFilterState(tProf)
 	SkuCore:AddResourceFilterToggle(aParentChilds, tProf)
+
+	-- filter "hide grey recipes"; the switch is an in-place toggle like the one above, the list is rebuilt by ReadProfessionsList
+	local tGreyLabel = Sku.deEn("Filter Graue Rezepte ausblenden", "Filter: hide grey recipes", "Filtre : masquer les recettes grises")
+	table.insert(aParentChilds, tGreyLabel)
+	aParentChilds[tGreyLabel] = {
+		frameName = "",
+		RoC = "Child",
+		type = "Button",
+		obj = _G["UIParent"],
+		textFirstLine = tGreyLabel,
+		textFull = "",
+		childs = {},
+		toggle = {
+			label = tGreyLabel,
+			get = function() return SkuCore:GetHideGreyFilterState(tProf) end,
+			set = function(_, aVal) SkuCore:SetHideGreyFilterState(tProf, aVal) end,
+			onChange = function() SkuCore:CheckFrames(nil, nil, true) end,
+		},
+	}
 
 	-- the categories and recipes are built like those of the old windows (LocalMenu.lua); the recipes get the craft
 	-- actions below them instead of Blizzard's selection function
