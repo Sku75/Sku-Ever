@@ -434,7 +434,7 @@ end
 
 local function tAbandonQuestion(aScope, aQuests)
 	if #aQuests == 1 then
-		return string.format(L["Quest %s abbrechen?"], aQuests[1].title)
+		return string.format(L["Quest %s abbrechen?"], aQuests[1].title).." "..L["Mit Enter abbrechen, mit Escape die Quest nicht abbrechen."]
 	end
 	local tText = aScope.header and string.format(L["Alle Quests in %s abbrechen?"], aScope.header) or L["Alle Quests abbrechen?"]
 	local tComplete = 0
@@ -446,7 +446,7 @@ local function tAbandonQuestion(aScope, aQuests)
 	elseif tComplete > 1 then
 		tText = tText.." "..string.format(L["%d davon sind fertig."], tComplete)
 	end
-	return tText
+	return tText.." "..L["Mit Enter abbrechen, mit Escape die Quests nicht abbrechen."]
 end
 
 -- Waits until the quests are gone from the quest log (the server answers with a delay) and says what really happened.

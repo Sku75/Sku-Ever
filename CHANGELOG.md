@@ -2,6 +2,25 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 0.99 (21.12.2026)
+
+### Kurzfassung
+- Neu: Erweiterte Filterfunktionen in Berufefenstern ergänzt.
+- Geändert: Die Frage beim Quest-Abbrechen sagt jetzt, welche Taste was tut.
+- Nur WoW Forever. Enthält alles aus 0.98.
+
+### Erweiterte Filterfunktionen in Berufefenstern
+Was: Im Berufefenster gibt es jetzt den Knopf „Filter“. Darin liegen „Filter Ressourcen vorhanden“ und je ein Schalter für orange, gelb, grün und grau. Enter schaltet ihn um: an heißt eingeblendet, aus heißt ausgeblendet. Ab Werk sind alle Stufen an. Das gilt je Charakter und je Beruf. Der Schalter „Filter Graue Rezepte ausblenden“ aus 0.98 geht darin auf; wer Grau ausgeblendet hatte, hat grau jetzt auf aus.
+Wie: SkuCore/professionsForever.lua, Einstellung hiddenRecipeDifficulty.
+
+### Quest abbrechen
+Was: An die Frage wird „Mit Enter abbrechen, mit Escape die Quest nicht abbrechen.“ angehängt, bei mehreren Quests „die Quests“. Das gilt für eine Quest, alle Quests eines Gebiets und alle Quests.
+Wie: SkuQuest/Core.lua, tAbandonQuestion.
+
+### Downloads
+- Sku-Ever-0.99.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.98.
+
 ## Sku-Ever 0.98 (21.12.2026)
 
 ### Kurzfassung
