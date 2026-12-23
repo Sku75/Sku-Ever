@@ -2,6 +2,27 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.01 (23.12.2026)
+
+### Kurzfassung
+- Neu: Neue Wegedaten für Mount Hyjal, Flusslande, Sengende Schlucht und Sumpfland (Engine 19.4).
+- Behoben: Im Hinterland führte die Route zur Schamanenlehrerin Maret Firetend auf die falsche Etage, ein Dach über der Lehrerhalle, wo man nicht mehr wegkam. Jetzt endet sie auf der Etage der anderen Lehrer (Engine 19.5).
+- Wer 0.99 hat: /reload reicht. Nur WoW Forever.
+
+### Neue Wegedaten
+Was: Die Wegedaten für Mount Hyjal, Flusslande, Sengende Schlucht und Sumpfland sind auf dem Stand vom 21.12.2026 (Daten von Broesel33, WoW_NavigationData, Commit 6db62f5). Die Ziellisten dieser Gebiete sind neu gebaut.
+Wie: SkuEngineHY, SkuEngineRG, SkuEngineBS, SkuEngineZW und SkuPacks/Engine_Index.lua.
+Grenzen: Nur am Rechner geprüft, im Spiel noch nicht. In rund 1700 Testrouten dieser vier Gebiete gingen in Hyjal 8 und in Flusslande 6 verloren: In Hyjal fehlt ein Startpunkt (Unterworfener Assistent), in Flusslande ist ein Ziel (Küstenkriecher) nicht mehr erreichbar. Sengende Schlucht und Sumpfland zeigten keinen Unterschied. In Flusslande und Sengender Schlucht gibt es etwas weniger als Questziel markierte Einträge als vorher (8213 auf 7989 und 2228 auf 2201).
+
+### Hinterland: Maret Firetend
+Was: Maret steht an einer Stelle, an der die Wegedaten zwei Etagen kennen. Die Engine nahm die obere, eine nur 0,2 Yard dünne Fläche über der Halle. Jetzt wird für sie die Etage der anderen Lehrer genommen. Alle anderen Ziele verhalten sich wie vorher.
+Wie: SkuNav/EngineRoute.lua, Engine 19.5, Tabelle FLOOR_FIXES.
+Grenzen: Am Rechner geprüft, im Spiel noch nicht. Dass die untere Etage die richtige ist, folgt aus den Wegedaten, bestätigt ist es nicht. Andere Ziele mit zwei Etagen in alten Gebieten sind nicht angepasst.
+
+### Downloads
+- Sku-Ever-1.01.zip, Sku-Ever-Spielordner.zip, SkuPacks.zip, SkuEngineBS.zip, SkuEngineHY.zip, SkuEngineRG.zip und SkuEngineZW.zip sind neu.
+- Die übrigen SkuEngine-ZIPs und der Installer sind unverändert gegenüber 0.99.
+
 ## Sku-Ever 0.99 (21.12.2026)
 
 ### Kurzfassung

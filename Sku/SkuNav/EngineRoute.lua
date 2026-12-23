@@ -764,6 +764,18 @@ end
 -- waypoint (quest book "Annahme", route lists) has no height and its position differs a little from the catalog (map percent, rounding),
 -- so the exact match (0.5 yd) failed and the route went to the nearest of ALL floors at (x, y): a tower with 7 floors (Tower of Azora)
 -- ended on the wrong floor. Now: the exact match first; else the nearest catalog target of the SAME NAME within SNAP_YD.
+-- [Floor fixes, Engine 19.5, 23.12.2026] Targets that stand at one x/y on several floors in OLD groups (no WV floor list there) and whose floor
+-- is known. The route ends on this floor. All other such targets keep the node the engine took before (the highest one: right for
+-- Sylessa in Menethil, wrong for Maret Firetend in Aerie Peak: her second node, z 131.6, is a thin 0.2 yd surface above the trainers' floor).
+-- {name (English, as in the catalog), x, y, z of the floor}
+local FLOOR_FIXES = {
+	{"Farseer Maret Firetend (Shaman Trainer)", 373.3, -2129.4, 120.8},
+}
+local function tFloorFix(aCat)
+	for _, f in ipairs(FLOOR_FIXES) do
+		if aCat[3] == f[1] and math.abs(aCat[1] - f[2]) < 1 and math.abs(aCat[2] - f[3]) < 1 then return f[4] end
+	end
+end
 -- [Special targets, 15.11.2026] Targets the catalog does not have (no NPC, no node of the engine): {x, y, nameDe, nameEn, kindDe, kindEn,
 -- nil, z}. They are added to the catalog of their group. The 8th field is the height of the floor the target lies on: the route ends on
 -- that floor (without it the shortest of all floors at (x, y) wins, which is the wrong one where floors lie on top of each other).
@@ -1395,17 +1407,21 @@ function Engine:Route(aTx, aTy, aFloorZ, aName, aTargetZ)
 		-- (the dock model of the engine): the route ends exactly on it, no cell is needed there
 		if tCat then
 			local t = tCat
-			local tMulti = tWvAt(tCatGroup, t[1], t[2]) and tNodesAt(tCatGroup, t[1], t[2]) or {}
+			local tWv = tWvAt(tCatGroup, t[1], t[2])
+			local tFix = (not tWv) and tFloorFix(t) or nil
+			local tMulti = (tWv or tFix) and tNodesAt(tCatGroup, t[1], t[2]) or {}
+			local tPick
 			if #tMulti > 1 then
-				-- several nodes (floors) at the target, WV areas only: the floor of the picked entry decides (8th field, within 6 yd);
-				-- a goal without a picked floor (quest book name) takes the shortest route of all nodes
-				local tPick
-				local tTz = aTargetZ or t[8]
+				-- several nodes (floors) at the target, WV areas (and the floor fixes of old groups): the floor of the picked entry decides
+				-- (8th field, within 6 yd); a goal without a picked floor (quest book name) takes the shortest route of all nodes
+				local tTz = aTargetZ or t[8] or tFix
 				if tTz then
 					for _, n in ipairs(tMulti) do
 						if math.abs(n.z - tTz) <= 6 and (not tPick or math.abs(n.z - tTz) < math.abs(tPick.z - tTz)) then tPick = n end
 					end
 				end
+			end
+			if #tMulti > 1 and (tWv or tPick) then
 				local tGoals = {}
 				for _, n in ipairs(tPick and {tPick} or tMulti) do
 					tGoals[#tGoals + 1] = N.NodeTargetBinding(n.zone, n.i, t[1], t[2], "target_node")
