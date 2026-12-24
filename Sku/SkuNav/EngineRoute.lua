@@ -1595,13 +1595,28 @@ end
 
 -- one waypoint name: does it count (not an "auto" waypoint, not a quick waypoint, not an engine entry, not a placeholder NPC) and does it lie
 -- in the player's group? Then its position is added. Shared by the direct and the background collection so both give the same list.
+-- [Unreachable same-name waypoints, Engine 19.6] aList.linked = positions of ALL Sku waypoints that carry links (auto route nodes too):
+-- a named waypoint without links of its own (a creature/object spawn, ~94k of them) is reached by Sku only through the nearest linked
+-- one and then in a straight line. Entry 4 of a named position says whether the waypoint is linked itself.
+local function tHasLinks(aData)
+	local tL = aData.links
+	return tL and tL.byId and next(tL.byId) ~= nil or false
+end
 local function tNamedConsider(aName, aList, aAutoLen, aGroup, aMap)
 	local tLow = string.lower(aName)
-	if string.sub(aName, 1, aAutoLen) ~= L["auto"].." " and string.sub(aName, -7) ~= ";Engine"
-		and not string.find(tLow, "^schnellwegpunkt") and not string.find(tLow, "^quick waypoint") and not tIsGhostName(aName) then
+	local tIsAuto = string.sub(aName, 1, aAutoLen) == L["auto"].." "
+	if string.sub(aName, -7) ~= ";Engine" and not string.find(tLow, "^schnellwegpunkt") and not string.find(tLow, "^quick waypoint") then
 		local tD = SkuNav:GetWaypointData2(aName)
 		if tD and tD.worldX and tInGroup(aGroup, tD.worldX, tD.worldY, aMap) then
-			aList[#aList + 1] = {tD.worldX, tD.worldY, aName}
+			local tLinked = tHasLinks(tD)
+			if tLinked then
+				local tLk = aList.linked
+				if not tLk then tLk = {} aList.linked = tLk end
+				tLk[#tLk + 1] = {tD.worldX, tD.worldY}
+			end
+			if not tIsAuto and not tIsGhostName(aName) then
+				aList[#aList + 1] = {tD.worldX, tD.worldY, aName, tLinked}
+			end
 		end
 	end
 end
@@ -1760,7 +1775,25 @@ local function tNamedByName(aNamed)
 	return namedByName
 end
 
-local function tSameNameNear(aByName, t)
+-- grid of the linked Sku waypoints of a named-positions list (built once per list)
+local linkGridFor, linkGrid
+local function tLinkGrid(aNamed)
+	if linkGridFor ~= aNamed then
+		linkGridFor = aNamed
+		linkGrid = tPosGrid({aNamed.linked or {}})
+	end
+	return linkGrid
+end
+
+-- [Unreachable same-name waypoints, Engine 19.6] a same-name Sku waypoint only counts as "Sku has a way there" when it is linked itself
+-- or a linked waypoint lies within TARGET_SKU_RADIUS of it. Otherwise Sku's way ends far away and runs the rest in a straight line
+-- (log 24.12.2026: Glitzerfinder Narf in the Northshire mine, ~105 m): the engine target stays in the list.
+local function tSkuReaches(aNamed, w)
+	if w[4] or not aNamed.linked or #aNamed.linked == 0 then return true end   -- no link data (list not ready): as before
+	return tNearGrid(tLinkGrid(aNamed), w[1], w[2])
+end
+
+local function tSameNameNear(aByName, t, aNamed)
 	for _, tName in ipairs({t[3], t[4]}) do
 		local tBase = string.match(tName, "^(.-)%s*%(")
 		for _, tKey in ipairs({tNormName(tName), tBase and tNormName(tBase) or false}) do
@@ -1768,7 +1801,7 @@ local function tSameNameNear(aByName, t)
 		if c then
 			for i = 1, #c do
 				local w = c[i]
-				if (w[1] - t[1]) ^ 2 + (w[2] - t[2]) ^ 2 <= TARGET_SKU_RADIUS ^ 2 then return true end
+				if (w[1] - t[1]) ^ 2 + (w[2] - t[2]) ^ 2 <= TARGET_SKU_RADIUS ^ 2 and tSkuReaches(aNamed, w) then return true end
 			end
 		end
 		end
@@ -1851,7 +1884,7 @@ local function tTargetsWithoutSku(aGroup, aGrid, px, py, aMaxDist, aNamed, aMult
 			-- there hang on no network) takes EVERY target from WV: no radius test against Sku waypoints.
 			tShow = true
 		elseif aNamed and (t[7] == 1 or string.sub(t[5], 1, 10) == "Questgeber") then
-			tShow = not tSameNameNear(tNamedByName(aNamed), t)
+			tShow = not tSameNameNear(tNamedByName(aNamed), t, aNamed)
 		else
 			tShow = not tNearGrid(aGrid, t[1], t[2])
 		end

@@ -2,6 +2,21 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.02 (24.12.2026)
+
+### Kurzfassung
+- Behoben: Bei manchen Questzielen (zum Beispiel Glitzerfinder Narf in der Mine von Nordhain) endete Skus Weg etwa 100 Meter vor dem Ziel, und die Engine bot keinen eigenen Weg an. Jetzt steht für solche Ziele der Engine-Eintrag in der Liste (Engine 19.6).
+- Wer 1.01 hat: /reload reicht. Nur WoW Forever.
+
+### Ziele ohne Weg bei Sku
+Was: Ein Sku-Wegpunkt mit gleichem Namen blendete bisher den Engine-Eintrag aus, weil er als doppelt galt. Hat dieser Wegpunkt aber keine eigenen Verbindungen und liegt kein verlinkter Wegpunkt höchstens 30 Yard daneben, läuft Sku nur zum nächsten verbundenen Punkt und dann geradeaus. Dann bleibt der Engine-Eintrag jetzt in der Liste. Skus Routen sind unverändert.
+Wie: SkuNav/EngineRoute.lua, Engine 19.6 (tSkuReaches).
+Grenzen: Im Spiel bestätigt für Glitzerfinder Narf (Quest "Das große Ganze"). Wie viele weitere Ziele dadurch zusätzlich in den Listen stehen und ob die Listen langsamer werden, ist nicht gemessen.
+
+### Downloads
+- Sku-Ever-1.02.zip, Sku-Ever-Spielordner.zip und SkuPacks.zip sind neu.
+- Die übrigen ZIPs und der Installer sind unverändert gegenüber 1.01.
+
 ## Sku-Ever 1.01 (23.12.2026)
 
 ### Kurzfassung
