@@ -356,6 +356,8 @@ SkuCore.interactFramesListManual = {
 	["PlayerSpellsFrame"] = Sku.isForever and function(...) SkuCore:Build_PlayerSpellsFrame(...) end or nil,
 	-- Forever: achievements and legacy, see achievementsForever.lua.
 	["LegacySystemFrame"] = Sku.isForever and function(...) SkuCore:Build_LegacySystemFrame(...) end or nil,
+	-- Forever: mounts, pets, toy box, heirlooms and wardrobe, see collectionsForever.lua.
+	["CollectionsJournal"] = Sku.isForever and function(...) SkuCore:Build_CollectionsJournal(...) end or nil,
 	-- Forever: cooldown manager settings (/cdm), see cooldownManagerForever.lua.
 	["CooldownViewerSettings"] = Sku.isForever and function(...) SkuCore:Build_CooldownViewerSettings(...) end or nil,
 	["RolePollPopup"] = function(...) SkuCore:Build_RolePollPopup(...) end,
@@ -409,6 +411,7 @@ SkuCore.interactFramesList = {
 	"PlayerTalentFrame",
 	"PlayerSpellsFrame",
 	"LegacySystemFrame",
+	"CollectionsJournal",
 	"CooldownViewerSettings",
 	"InspectFrame",
 	"GuildBankFrame",
@@ -4922,6 +4925,7 @@ local friendlyFrameNames = {
 	["PlayerTalentFrame"] = L["Talents"],
 	["PlayerSpellsFrame"] = Sku.isForever and function() return SkuCore:PlayerSpellsFrameName() end or L["Talents"],
 	["LegacySystemFrame"] = L["Legacy"],
+	["CollectionsJournal"] = Sku.isForever and function() return _G.COLLECTIONS or Sku.deEn("Sammlungen", "Collections", "Collections") end or nil,
 	["CooldownViewerSettings"] = Sku.deEn("Cooldown Manager", "Cooldown manager", "Gestionnaire de recharge"),
 	["RolePollPopup"] = L["Role Poll"],
 	-- ["PVEFrame"]/["LFGParentFrame"] entfernt (Dungeon-Browser wird neu aufgebaut)

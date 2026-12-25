@@ -104,6 +104,7 @@ X = Sit down or swim down or fly down
 C = Character window
 B = Open bags (close with ESC)
 N = Open talent tree (from level 10)
+P = Collections: mounts, pets, toy box, heirlooms, transmog (WoW Forever only)
 M = Map - no function for us
 
 Tab = Target next enemy

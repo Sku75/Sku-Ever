@@ -104,6 +104,7 @@ X = Hinsetzen oder runterschwimmen oder runterfliegen
 C = Charakterfenster
 B = Beutel öffnen (Schließen mit ESC)
 N = Skillbaum öffnen (ab Stufe 10)
+P = Sammlung: Reittiere, Haustiere, Spielzeugkiste, Erbstücke, Transmog (nur WoW Forever)
 M = Map - keine Funktion für uns
 
 Tab = nächsten Gegner anvisieren

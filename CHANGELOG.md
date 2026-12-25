@@ -2,6 +2,27 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.03 (25.12.2026)
+
+### Kurzfassung
+- Neu für WoW Forever: Das Sammlungsfenster (Taste P) ist jetzt mit Sku bedienbar. Es hat Menüs für Reittiere, Haustiere, Spielzeugkiste und Transmog-Schrank, in Forever auch für Erbstücke, sobald das Spiel den Reiter anbietet.
+- P ist jetzt in Skus Standard-Tastenbelegung die Sammlung (bisher das Zauberbuch, das in Sku kein Menü hat). Bei bestehenden Charakteren setzt Sku P einmal beim Anmelden, wenn dort noch nichts oder das Zauberbuch liegt. Eine andere Belegung bleibt unangetastet.
+- Wer 1.02 hat: nach dem Update neu starten oder /reload. Nur WoW Forever.
+
+### Sammlungsfenster
+Was: Reittiere und Haustiere: Liste in der Reihenfolge des Spiels, rufen oder entlassen, Favorit, auf den Cursor nehmen (für die Aktionsleiste), Filter "Gesammelt" und "Nicht gesammelt". Neue Tiere werden vor dem Rufen ausgepackt. Wenn etwas nicht geht, sagt Sku den Grund. Spielzeugkiste: Liste, Favorit, Cursor, Filter, Abklingzeit. Erbstücke: in die Tasche holen, aufwerten, Filter, "Nur meine Klasse". Transmog-Schrank: die Kategorien mit der Zahl gesammelter Aussehen (nur Lesen). Umschalt+Runter liest den Tooltip, bei Reittieren und Haustieren aus dem Tooltip des Spiels, wenn das Journal keinen Text liefert. /skusammlung öffnet das Fenster, /skusammlung diag prüft alle benutzten Spielfunktionen.
+Wie: neue Datei SkuCore/collectionsForever.lua, eingehängt in SkuCore/Core.lua (drei Einträge für CollectionsJournal) und Sku.toc. Das Menü wird aus der Spiel-API gebaut, nicht aus Blizzards Fenster.
+Grenzen: Im Spiel getestet sind die Reiter Reittiere, Haustiere, Spielzeugkiste und Transmog-Schrank beim Öffnen, Durchgehen, bei Zahlen, Filtern und Tooltips. Nicht im Spiel getestet sind Reittier rufen, Favorit, auf den Cursor nehmen und Erbstücke (der Reiter fehlt im Forever-Fenster des Testers). Spielzeug benutzen funktionierte beim Tester nicht; ob das am Spielzeug oder am Aufruf liegt, ist offen. Anprobieren und Sets im Transmog-Schrank gibt es nicht.
+
+### Taste P
+Was: Die Standard-Tastenbelegung (erster Start eines Accounts und "Alles zurücksetzen") legt die Sammlung auf P. Beim Anmelden setzt Sku die Taste einmal pro Charakter, nur wenn die Sammlung noch keine Taste hat und P frei ist oder noch beim Zauberbuch liegt, nie im Kampf. Danach fasst Sku die Belegung nicht wieder an. Die Readmes zur Standardbelegung (DE, EN, FR) nennen P.
+Wie: SkuCore/collectionsForever.lua (Umhüllung von ResetBindings, Anmelde-Hilfe).
+Grenzen: Skus Standardtabelle für die anderen Spiele bleibt unverändert.
+
+### Downloads
+- Sku-Ever-1.03.zip und Sku-Ever-Spielordner.zip sind neu.
+- Die übrigen ZIPs und der Installer sind unverändert gegenüber 1.02.
+
 ## Sku-Ever 1.02 (24.12.2026)
 
 ### Kurzfassung

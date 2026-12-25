@@ -1,7 +1,7 @@
 ﻿## Interface: 20506, 11508, 11509, 16001
-## Title: Sku-Ever 1.02
+## Title: Sku-Ever 1.03
 ## SavedVariables: SkuOptionsDB, SkuTranslatedData, SkuErrorLog, SkuDebugLog
-## Version: 1.02
+## Version: 1.03
 
 SkuPerfFileStamp.lua
 SkuEverStartProfile.lua
@@ -64,6 +64,7 @@ SkuCore\professionsForever.lua
 SkuCore\talentsForever.lua
 SkuCore\achievementsForever.lua
 SkuCore\characterForever.lua
+SkuCore\collectionsForever.lua
 SkuCore\actionPageForever.lua
 SkuCore\buffAnnounce.lua
 SkuCore\auraEnd.lua

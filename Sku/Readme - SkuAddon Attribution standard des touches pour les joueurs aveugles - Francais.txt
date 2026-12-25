@@ -104,6 +104,7 @@ X = S'asseoir ou plonger ou descendre en vol
 C = Fenetre du personnage
 B = Ouvrir les sacs (fermer avec Echap)
 N = Ouvrir l'arbre de talents (a partir du niveau 10)
+P = Collections : montures, mascottes, jouets, heritages, transmogrification (WoW Forever uniquement)
 M = Carte - pas de fonction pour nous
 
 Tab = Cibler l'ennemi suivant
