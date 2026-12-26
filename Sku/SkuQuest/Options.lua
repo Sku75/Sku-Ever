@@ -57,6 +57,13 @@ SkuQuest.options = {
 			type = "toggle",
 			desc = "",
 		},
+		-- [Forever, 26.12.2026] plain text (no new Sku.L key): Quests, die Questie Forever nicht kennt, nicht anbieten
+		hideQuestsNotInForever = {
+			name = (Sku.Loc == "deDE") and "Quests ausblenden, die es in Forever nicht gibt" or "Hide quests that do not exist in Forever",
+			order = 1.35,
+			type = "toggle",
+			desc = "",
+		},
 		questMarkerBeacons ={
 			name = L["quest notifications"],
 			type = "group",
@@ -372,6 +379,7 @@ SkuQuest.defaults = {
 	showDifficultyColors = true,
 	showGroupQuests = true,
 	showQuestTracking = true,
+	hideQuestsNotInForever = true,
 	-- "Sortierungsoptionen" in "Aktuelle Quests" (QUEST_SORT_MODES below); set in that menu only, so it has no entry in the options
 	currentQuestSorting = "alphabetical",
 	questMarkerBeacons = {
@@ -418,6 +426,7 @@ SkuSettings:Register("SkuQuest", {
 	["showDifficultyColors"]                              = { scope = "profile", default = true,  type = "boolean" },
 	["showGroupQuests"]                                   = { scope = "profile", default = true,  type = "boolean" },
 	["showQuestTracking"]                                 = { scope = "profile", default = true,  type = "boolean" },
+	["hideQuestsNotInForever"]                            = { scope = "profile", default = true,  type = "boolean" },
 	["currentQuestSorting"]                               = { scope = "profile", default = "alphabetical", type = "string" },
 
 	["questMarkerBeacons.availableQuests.enabled"]            = { scope = "profile", default = false,     type = "boolean" },
@@ -590,6 +599,26 @@ function SkuQuest:QuestieDoableVerbose(aQDB, aQuestID)
 		return tText, tLabel, tState
 	end
 	return nil
+end
+
+-- [Forever, 26.12.2026] Skus Quest-Daten stammen aus TBC/Lichking; Forever hat nicht alle dieser Quests. Questie Forever kennt genau
+-- die Quests des Spiels (QuestieDB.QuestPointers = Tabelle aller Quest-IDs, bei jedem Questie-Update aktuell, keine eigene Liste).
+-- true NUR wenn sicher: Forever, Schalter an, Questie fertig geladen, Tabelle plausibel gross und die ID fehlt darin.
+-- Bei jedem Zweifel (Questie fehlt, noch nicht geladen, Tabelle leer/klein) false = anzeigen.
+function SkuQuest:IsQuestNotInForever(aQuestID)
+	if not Sku.isForever then return false end
+	if SkuSettings:Sub("SkuQuest").hideQuestsNotInForever ~= true then return false end
+	if not SkuQuest:QuestieReady() then return false end
+	local tQDB = SkuQuest:QuestieModule("QuestieDB")
+	local tPtr = tQDB and tQDB.QuestPointers
+	if type(tPtr) ~= "table" then return false end
+	if not SkuQuest._questPointerCount or SkuQuest._questPointerFor ~= tPtr then
+		local c = 0
+		for _ in pairs(tPtr) do c = c + 1 if c > 1000 then break end end
+		SkuQuest._questPointerCount, SkuQuest._questPointerFor = c, tPtr
+	end
+	if SkuQuest._questPointerCount <= 1000 then return false end   -- Tabelle nicht plausibel: nichts verstecken
+	return tPtr[aQuestID] == nil
 end
 
 -- "Questie says don't offer this here" gate. Returns true ONLY when Questie confidently
@@ -2584,7 +2613,7 @@ function SkuQuest:GetUnsortedAvailableQuestsTable()
 									-- Candy Bucket). Both gates bias to SHOW on any doubt and are
 									-- silent no-ops when Questie is not installed.
 									local tIsEventOk = not SkuQuest:IsEventQuestInactive(i)
-									local tIsAvailableOk = not SkuQuest:IsQuestieUnavailable(i)
+									local tIsAvailableOk = not SkuQuest:IsQuestieUnavailable(i) and not SkuQuest:IsQuestNotInForever(i)
 
 									if tIsEventOk and tIsAvailableOk then
 										--['requiredSkill'] = 18, -- table: {skill(int), value(int)}

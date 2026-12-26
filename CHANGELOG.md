@@ -2,6 +2,33 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.04 (26.12.2026)
+
+### Kurzfassung
+- Strg+Z (nächsten unbesuchten Wegpunkt gleichen Namens wählen) geht jetzt auch bei Engine-Zielen.
+- Questbuch und Quest-Töne zeigen in WoW Forever keine Quests mehr, die es in Forever nicht gibt (Skus Daten stammen aus TBC/Lichking). Ein Menüschalter erlaubt, das abzuschalten.
+- Fehlerbehebung beim Tod (Weg zur Leiche): Nach einer Engine-Route brach Skus Leichenlauf mit dem Fehler "Core.lua:2741: attempt to index field '?' (a nil value)" ab, die Wegpunkte zur Leiche fehlten.
+- Alles ist im Spiel noch nicht getestet. Wer 1.03 hat: nach dem Update neu starten oder /reload. Nur WoW Forever.
+
+### Strg+Z bei Engine-Zielen
+Was: Nach einem Engine-Ziel (Eintrag "Name;Art;Engine" aus Umschalt+F9 oder eine Engine-Route aus Umschalt+F10) wählt Strg+Z jetzt den nächsten nicht besuchten Engine-Spawn desselben Namens, auch im Auto-Weiter-Modus. Hat Sku selbst einen Wegpunkt dieses Namens, gewinnt der nähere von beiden, bei Gleichstand Sku. Besucht ist der Spawn, an dem man stand (bis 15 Yard), als man die Taste drückte; es gelten Skus Einstellungen für "besucht merken" und Ablaufzeit. Reichweite wie die Routenlisten.
+Wie: SkuNav/EngineRoute.lua (Umhüllung von GetClosestWaypointFromBaseName und SelectWP). Skus Core.lua bleibt unverändert. Der gewählte Spawn wird erst beim Auswählen ein temporärer Wegpunkt.
+Grenzen: Wie bei Sku wird der Wegpunkt nur gewählt, es startet keine neue Engine-Route. Engine-Ziele, die nach Skus Namensschema ("Name;Rolle;Gebiet;…") benannt sind, nimmt die Taste noch nicht mit. Nur im Offline-Test geprüft (Elwynn, sechs verschiedene Spawns nacheinander), im Spiel nicht.
+
+### Quests, die es in Forever nicht gibt
+Was: Im Questbuch (verfügbare Quests) und bei den Quest-Hinweistönen fehlen Quests, die Questie Forever nicht kennt. Questie ist die Quelle (QuestieDB.QuestPointers), es gibt keine eigene Liste, ein Questie-Update wirkt also von selbst. Bei Zweifel wird angezeigt: Questie fehlt oder ist noch nicht fertig geladen, oder die Tabelle ist unplausibel klein. Im Quest-Menü gibt es den Schalter "Quests ausblenden, die es in Forever nicht gibt" (Standard an).
+Wie: SkuQuest/Options.lua, neue Funktion SkuQuest:IsQuestNotInForever neben der bestehenden Questie-Prüfung in GetUnsortedAvailableQuestsTable.
+Grenzen: Eine Quest, die es im Spiel gibt, die Questie aber nicht kennt, wird ebenfalls ausgeblendet (Schalter aus = wie vorher). Im Spiel nicht getestet, ob die Questie-Tabelle zur Laufzeit gefüllt ist. Nach dem Umschalten des Schalters /reload.
+
+### Weg zur Leiche (Fehlerbehebung)
+Was: Starb man nach einer Engine-Route (Beispiel: Tanaris, Route zu einem Questgeber), brach Skus Leichenlauf mit "SkuNav/Core.lua:2741: attempt to index field '?' (a nil value)" ab. Die Leiche wurde nicht angesagt, und der Engine-Weg zur Leiche (Engine 19.2) startete nicht. Ursache: Sku behält nach dem Beenden der Route deren letzten Punkt als Ziel und liest ihn als Ziel des Leichenlaufs.
+Wie: SkuNav/EngineRoute.lua (Engine 19.7): Solange man Geist ist, bleibt nach dem Beenden einer Route kein Routenziel zurück, und ohne laufende Route wird das alte Ziel vor Skus Leichenlauf gelöscht. Skus Code bleibt unverändert.
+Grenzen: Offline mit dem Leichenweg-Test geprüft (mit und ohne laufende Route genau ein Start), im Spiel nicht.
+
+### Downloads
+- Sku-Ever-1.04.zip und Sku-Ever-Spielordner.zip sind neu.
+- Die übrigen ZIPs und der Installer sind unverändert gegenüber 1.03.
+
 ## Sku-Ever 1.03 (25.12.2026)
 
 ### Kurzfassung

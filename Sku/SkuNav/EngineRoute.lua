@@ -1874,10 +1874,13 @@ local function tSkuStyleFlight(b, aGroup)
 	end
 end
 
-local function tTargetsWithoutSku(aGroup, aGrid, px, py, aMaxDist, aNamed, aMultiFloor)
+-- aOnlyName (optional, Ctrl-Z "next waypoint of the same name", 26.12.2026): only the targets of exactly this name, EVERY spawn of
+-- it (not just the nearest one as in the lists), so that the next unvisited spawn can be picked.
+local function tTargetsWithoutSku(aGroup, aGrid, px, py, aMaxDist, aNamed, aMultiFloor, aOnlyName)
 	local rBest, rOrder = {}, {}
 	tEnsureExtras(aGroup)
 	for _, t in ipairs(_G.SkuEngineTargets[aGroup.key] or {}) do
+		if not aOnlyName or ((Sku.Loc == "deDE") and t[3] or t[4]) == aOnlyName then
 		local tShow
 		if tWvAt(aGroup, t[1], t[2]) or ALWAYS_OFFER_KINDS[t[5]] then
 			-- [WV-only areas, 16.11.2026] a group flagged wv (new Forever areas where Sku has no routes of its own: the data pack's spawns
@@ -1893,6 +1896,7 @@ local function tTargetsWithoutSku(aGroup, aGrid, px, py, aMaxDist, aNamed, aMult
 			local tName = (Sku.Loc == "deDE") and t[3] or t[4]
 			local tKind = (Sku.Loc == "deDE") and t[5] or (t[6] or t[5])
 			local tKey = tName.."\1"..tKind
+			if aOnlyName then tKey = tKey.."\1"..t[1]..":"..t[2] end   -- every spawn is its own entry
 			local d = math.sqrt((t[1] - px) ^ 2 + (t[2] - py) ^ 2)
 			local b = rBest[tKey]
 			if aMaxDist and d > aMaxDist then
@@ -1905,6 +1909,7 @@ local function tTargetsWithoutSku(aGroup, aGrid, px, py, aMaxDist, aNamed, aMult
 				b.x, b.y, b.dist = t[1], t[2], d
 			end
 		end
+		end   -- aOnlyName
 	end
 	return rOrder
 end
@@ -2191,6 +2196,10 @@ function Engine:PrepareFollow(aTarget)
 	for i, p in ipairs(pts) do tKeep[i] = {p[1], p[2]} end
 	-- the name of the target too, for the way back after a detour (Detour.lua); a reversed route has none
 	self.lastRoute = {pts = tKeep, zs = tZs, name = aTarget.name ~= "Engine" and aTarget.name or nil}
+	-- [26.12.2026] Ctrl-Z (next waypoint of the same name) at the end of this route
+	if not aTarget.points and type(aTarget.name) == "string" and aTarget.name ~= "Engine" and aTarget.x and aTarget.y then
+		self:RememberSpawn(aTarget.name, aTarget.kind, aTarget.x, aTarget.y)
+	end
 	tHookReverse()
 	tStartTracking()
 	if not aTarget.points and self.lastSafeDetour and self.lastSafeDetour >= 1 then
@@ -2280,6 +2289,12 @@ if Sku.isForever and SkuNav.EndFollowingWpOrRt and SkuNav.SelectWP then
 		-- the next point of the route that was running when the computation started is no new choice (19.12.2026: it silently dropped the
 		-- route keys of the quick waypoints when they were pressed while walking)
 		if aWpName and aWpName ~= "" and not (Engine.jobRoute and SkuNav:RunningRoute() == Engine.jobRoute) then Engine:CancelBackground() end
+		-- [26.12.2026] Ctrl-Z picked the next engine spawn of a name: it becomes the temporary waypoint now
+		local tNext = Engine.nextSpawn
+		if tNext and aWpName == tNext.name then
+			Engine.nextSpawn = nil
+			if GetTime() - tNext.time < 5 then Engine:MaterializeSpawn(tNext) end
+		end
 		return tSkuSelect(self, aWpName, ...)
 	end
 	SkuNav.CancelNavigationSilent = function(self, ...)
@@ -2316,13 +2331,126 @@ end
 function Engine:EnsureTempWaypoint(aName)
 	local entry = Engine.pendingWaypoints[aName]
 	if not entry then return false end
-	if SkuNav:GetWaypointData2(aName) then return true end
+	Engine.nextSpawn = nil
+	-- [26.12.2026] a temporary waypoint of this name may stand at ANOTHER spawn (Ctrl-Z picked the next spawn of the name): it is
+	-- only reused when it stands where the list entry says
+	local tOld = SkuNav:GetWaypointData2(aName)
+	if tOld and tOld.worldX and (tOld.worldX - entry.x) ^ 2 + (tOld.worldY - entry.y) ^ 2 <= 1 then
+		Engine.lastSpawn = {name = aName, x = entry.x, y = entry.y}
+		return true
+	end
 	SkuNav:ClearWaypointsTemporary()
 	local tName = SkuNav:CreateWaypoint(aName, entry.x, entry.y, 1, true, true)
 	if not tName then return false end
 	SkuSettings:Sub("SkuNav").WaypointsTemporary = SkuSettings:Sub("SkuNav").WaypointsTemporary or {}
 	SkuSettings:Sub("SkuNav").WaypointsTemporary[#SkuSettings:Sub("SkuNav").WaypointsTemporary + 1] = tName
+	Engine.lastSpawn = {name = aName, x = entry.x, y = entry.y}
 	return true
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
+-- [Ctrl-Z "select next waypoint of the same name", Engine, 26.12.2026]
+-- Sku's key (SKU_KEY_SELECTNEXTBASEWAYPOINT, SkuNav:GetClosestWaypointFromBaseName) walks Sku's own waypoints of the same base name,
+-- nearest unvisited first. An engine target (list entry "Name;Kind;Engine", or an engine route to it) is no Sku waypoint, so the key
+-- found nothing after one. Now the engine's other spawns of the same name (the ones Sku has no waypoint for, as in the lists) are
+-- candidates as well: the nearest one that was not visited wins; if Sku has a candidate too, the nearer of the two wins (a tie goes
+-- to Sku). Sku's own function and Core.lua stay as they are; this wraps it (see below). The picked spawn becomes a temporary
+-- waypoint only when it is really selected (SelectWP hook), like a list entry.
+-- Visited (as Sku's own memory, same settings): the spawn the player stood at (within SPAWN_REACHED_YD) when asking for the next one.
+Engine.visitedSpawns = {}
+Engine.lastSpawn = nil    -- {name = "Name;Kind;Engine", x, y}: the engine target the player went to last
+Engine.nextSpawn = nil    -- {name, x, y, time}: picked by the key, not yet selected
+local SPAWN_REACHED_YD = 15
+
+local function tSpawnKey(x, y)
+	return string.format("%.1f:%.1f", x, y)
+end
+
+local function tSpawnVisited(aKey)
+	local tNav = SkuSettings:Sub("SkuNav")
+	if not tNav.trackVisited then return false end
+	local tTime = Engine.visitedSpawns[aKey]
+	if not tTime then return false end
+	local tExpire = ((tNav.timeForVisitedToExpire or 1) - 1) * 60
+	if tExpire == 0 then return true end   -- 0 = refresh disabled (as Sku's own)
+	if GetServerTime() - tTime > tExpire then
+		Engine.visitedSpawns[aKey] = nil
+		return false
+	end
+	return true
+end
+
+-- an engine route to a target (PrepareFollow): the key must work at its end as after a Sku waypoint
+function Engine:RememberSpawn(aName, aKind, x, y)
+	local tFull = aName .. ";" .. (aKind or "") .. ";Engine"
+	self.lastSpawn = {name = tFull, x = x, y = y}
+	self.nextSpawn = nil
+	SkuNav.lastSelectedWaypointFullName = tFull
+end
+
+-- The nearest not yet visited engine spawn of the base name, not the one the player came from. Returns the list-style name and the
+-- distance; remembers the pick in Engine.nextSpawn. nil when there is none (or no engine data here).
+function Engine:NextSpawnByName(aBaseName, aOriginName)
+	self.nextSpawn = nil
+	if not (aBaseName and self:Available()) then return nil end
+	local px, py = UnitPosition("player")
+	if type(px) ~= "number" or type(py) ~= "number" then return nil end
+	local tGroup = tPlayerGroupAt(px, py)
+	if not tGroup then return nil end
+	tEnsureExtras(tGroup)
+	-- cheap test first: most names have no engine spawn at all, then no position list is built
+	local tHas = false
+	for _, t in ipairs((type(_G.SkuEngineTargets) == "table" and _G.SkuEngineTargets[tGroup.key]) or {}) do
+		if ((Sku.Loc == "deDE") and t[3] or t[4]) == aBaseName then tHas = true break end
+	end
+	if not tHas then return nil end
+	local tOrigin = self.lastSpawn
+	if tOrigin and tOrigin.name ~= aOriginName then tOrigin = nil end
+	local tOriginKey = tOrigin and tSpawnKey(tOrigin.x, tOrigin.y)
+	if tOrigin and (tOrigin.x - px) ^ 2 + (tOrigin.y - py) ^ 2 <= SPAWN_REACHED_YD ^ 2 then
+		self.visitedSpawns[tOriginKey] = GetServerTime()   -- the player stands at it: visited
+	end
+	local tNamed = self:SkuNamedPositions()
+	local tList = tTargetsWithoutSku(tGroup, tPosGrid({tNamed}), px, py, tMaxDistance(), tNamed, false, aBaseName)
+	table.sort(tList, function(a, b) return a.dist < b.dist end)
+	for _, t in ipairs(tList) do
+		local tKey = tSpawnKey(t.x, t.y)
+		if tKey ~= tOriginKey and not tSpawnVisited(tKey) then
+			self.nextSpawn = {name = t.name .. ";" .. t.kind .. ";Engine", x = t.x, y = t.y, time = GetTime()}
+			return self.nextSpawn.name, t.dist
+		end
+	end
+	return nil
+end
+
+-- the picked spawn becomes the temporary waypoint (replaces the old temporary ones, as a list pick does)
+function Engine:MaterializeSpawn(aSpawn)
+	SkuNav:ClearWaypointsTemporary()
+	local tName = SkuNav:CreateWaypoint(aSpawn.name, aSpawn.x, aSpawn.y, 1, true, true)
+	if not tName then return false end
+	SkuSettings:Sub("SkuNav").WaypointsTemporary = SkuSettings:Sub("SkuNav").WaypointsTemporary or {}
+	SkuSettings:Sub("SkuNav").WaypointsTemporary[#SkuSettings:Sub("SkuNav").WaypointsTemporary + 1] = tName
+	self.lastSpawn = {name = aSpawn.name, x = aSpawn.x, y = aSpawn.y}
+	return true
+end
+
+if Sku.isForever and SkuNav.GetClosestWaypointFromBaseName then
+	local tSkuClosest = SkuNav.GetClosestWaypointFromBaseName
+	SkuNav.GetClosestWaypointFromBaseName = function(self, aBaseName, aOriginName, ...)
+		local tSkuName = tSkuClosest(self, aBaseName, aOriginName, ...)
+		local tEngName, tEngDist = Engine:NextSpawnByName(aBaseName, aOriginName)
+		if not tEngName then return tSkuName end
+		if tSkuName then
+			local px, py = UnitPosition("player")
+			local tData = SkuNav:GetWaypointData2(tSkuName)
+			if not (tData and tData.worldX and type(px) == "number")
+				or SkuNav:Distance(px, py, tData.worldX, tData.worldY) <= tEngDist then
+				Engine.nextSpawn = nil
+				return tSkuName
+			end
+		end
+		return tEngName
+	end
 end
 
 -- Warm-up: after logging in or changing the zone, inside a group with engine data, load the data and decode the zones one after
@@ -2463,6 +2591,18 @@ end
 if Sku.isForever and SkuNav.ProcessPlayerDead then
 	local CORPSE_MIN = 30   -- yd: a corpse this close needs no route
 	local tCorpseTried = false
+	-- [Engine 19.7, 26.12.2026] Error "SkuNav/Core.lua:2741: attempt to index field '?' (a nil value)" at death (Tanaris, after an engine
+	-- route to a quest giver): Sku's ProcessPlayerDead ends the running route but keeps metapathFollowingTarget (the last point of
+	-- that route, here "Einheiten;Route;15"), then reads it as the target of the corpse run: its route to the corpse does not
+	-- contain it, so the list entry is nil and the call stops before the corpse waypoint is announced (and before this hook's
+	-- engine route below). Whatever route is ended while the player is a ghost leaves no target behind; the corpse run sets its own.
+	hooksecurefunc(SkuNav, "EndFollowingWpOrRt", function()
+		if UnitIsGhost("player") then
+			local tSet = SkuSettings:Sub("SkuNav")
+			tSet.metapathFollowingTarget = nil
+			tSet.metapathFollowingEndTarget = nil
+		end
+	end)
 	local tSkuDead = SkuNav.ProcessPlayerDead
 	local tPending = false   -- Sku chose the straight line, the engine route is still to be started
 	SkuNav.ProcessPlayerDead = function(self, ...)
@@ -2472,6 +2612,11 @@ if Sku.isForever and SkuNav.ProcessPlayerDead then
 		-- [Engine 19.2] dying while a route is being followed: PLAYER_DEAD only deselects, metapathFollowing stays set until Sku ends
 		-- that route itself in the call below. So only the selection counts here.
 		local tFree = tSet.selectedWaypoint == ""
+		-- [Engine 19.7] no route running: the target of the last route is left over and means nothing (see the hook above)
+		if tGhost and tFree and tSet.metapathFollowing ~= true then
+			tSet.metapathFollowingTarget = nil
+			tSet.metapathFollowingEndTarget = nil
+		end
 		local r = tSkuDead(self, ...)
 		local tQuick = L["Quick waypoint"] .. ";4"
 		local tOnLine = tSet.selectedWaypoint == tQuick and tSet.metapathFollowing ~= true
