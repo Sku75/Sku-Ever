@@ -15,7 +15,6 @@ local BESIDE_YD = 15   -- yd: this close to the target no route is searched, as 
 
 local tSaved           -- the navigation before the first detour: {kind, route, name, x, y, z, points}
 local tDetourRoute     -- the route table of the running detour (nil while the detour is the bare beacon of a quick waypoint)
-local tLastRoute       -- {metapaths, entry} of the route that was started or advanced last
 local tStarting        -- "detour" or "resume" while one of them is being started
 
 local function tNav()
@@ -63,15 +62,6 @@ function SkuNav:ForgetBeforeDetour()
 	tSaved, tDetourRoute = nil, nil
 end
 
--- The route that is being followed. The target lists of the route menu write their own data (without pathWps) into the fields of the
--- running route: then the route is the one that was started or advanced last.
-local function tRunningRoute()
-	if tNav().metapathFollowing ~= true then return nil end
-	local tMetapaths, tRoute = SkuNav:RunningRoute()
-	if not tMetapaths and tLastRoute then return tLastRoute.metapaths, tLastRoute.entry end
-	return tMetapaths, tRoute
-end
-
 -- What runs now, as it has to be remembered; nil when nothing runs or a detour runs already.
 local function tCurrent()
 	local tSelected = tNav().selectedWaypoint
@@ -81,7 +71,7 @@ local function tCurrent()
 	-- route waits like that while its node is being gathered; it may be active in the background only, so a remembered route goes first.
 	if not tSelected or tSelected == "" then return tGatherWaits and not tSaved and {kind = "gather"} or nil end
 
-	local tMetapaths, tRoute = tRunningRoute()
+	local tMetapaths, tRoute = SkuNav:RunningRoute()
 	if tIsDetour(tMetapaths, tSelected) then return nil end
 	if not tMetapaths and tNav().metapathFollowing == true then return nil end   -- a route without a way: no target known
 	local tWps = tRoute and tRoute.pathWps
@@ -127,8 +117,7 @@ end
 local tSelectWP = SkuNav.SelectWP
 SkuNav.SelectWP = function(self, aWpName, ...)
 	if aWpName and aWpName ~= "" then
-		local tMetapaths, tRoute = SkuNav:RunningRoute()
-		tLastRoute = tMetapaths and {metapaths = tMetapaths, entry = tRoute} or nil
+		local tMetapaths = SkuNav:RunningRoute()
 		if tStarting == "detour" then
 			tDetourRoute = tMetapaths
 		elseif tSaved and not tStarting and not UnitIsDeadOrGhost("player")

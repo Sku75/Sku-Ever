@@ -457,6 +457,12 @@ function SkuNav:getAnnotatedWaypointLabel(originalLabel, id)
 	return originalLabel
 end
 
+-- What a list of ways had under the cursor last (see SkuNav:TakeMenuRoute); every level that offers something else forgets it.
+local function tForgetMenuTargets()
+	SkuNav.menuRoute = nil
+	SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = nil
+end
+
 -- [Engine route, Forever 13.11.2026] Floor question at the entry point. Forever tells Sku no height, so where several floors are
 -- possible at the player's position (Engine:FloorChoices) the entry point gets a level of its own: the floors from the lowest up,
 -- and only below the floor the target list of the entry point. The target entries carry the floor (self.floorZ of the level they
@@ -514,7 +520,7 @@ local function SkuNav_AddEngineRouteLeaf(aParent, aName, aX, aY)
 				local tFloor = self.floorZ
 				local tRoute = SkuOptions:InjectMenuItems(self, {tDist..L[";Meter"].."#"..tVarLabel}, SkuGenericMenuItem)
 				tRoute.OnEnter = function(self)
-					SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
+					SkuNav.menuRoute = nil
 					SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = {x = aX, y = aY, name = aName, floorZ = tFloor, targetZ = tVar.targetZ}
 				end
 			end
@@ -522,7 +528,7 @@ local function SkuNav_AddEngineRouteLeaf(aParent, aName, aX, aY)
 			tLeaf.dynamic = true
 		else
 			tLeaf.OnEnter = function(self)
-				SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
+				SkuNav.menuRoute = nil
 				SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = {x = aX, y = aY, name = aName, targetZ = tVar.targetZ}
 			end
 		end
@@ -576,7 +582,7 @@ function SkuNav.AddEngineEntryPointsForTargets(aParent, aTargets, aMax)
 				if i > 10 then break end
 				local tLeaf = SkuOptions:InjectMenuItems(self, {t.dist..L[";Meter"].."#"..(t.label or t.name)..((string.sub(t.name, -7) ~= ";Engine") and ";Engine" or "")}, SkuGenericMenuItem)
 				tLeaf.OnEnter = function(self)
-					SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
+					SkuNav.menuRoute = nil
 					SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = {x = t.x, y = t.y, name = t.name, floorZ = tFloorZ, targetZ = t.targetZ}
 				end
 			end
@@ -648,14 +654,13 @@ local function SkuNav_MenuBuilder_WaypointSelectionMenu(aParent, aSortedWaypoint
 		tNewMenuEntry.dynamic = true
 		tNewMenuEntry.BuildChildren = function(self)
 			SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_NPC = nil
-			SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
-			SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = nil
+			tForgetMenuTargets()
 
 			--select wp
 			local tNewMenuEntrySub = SkuOptions:InjectMenuItems(self, {L["Auswählen"]}, SkuGenericMenuItem)
 			tNewMenuEntrySub.OnEnter = function(self)
 				SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_NPC = waypointName
-				SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = nil
+				tForgetMenuTargets()
 			end
 
 			--close rts
@@ -729,11 +734,8 @@ local function SkuNav_MenuBuilder_WaypointSelectionMenu(aParent, aSortedWaypoint
 								if #tSortedWaypointList == 0 then
 									SkuNav:InjectWpListEmptyHint(self)
 								else
-									SkuNav:BackupFollowState()
 									local tMetapaths = SkuNav:GetAllMetaTargetsFromWp5(ssub(v, string.find(v, "#") + 1), SkuSettings:Sub("SkuNav").routesMaxDistance, SkuNav.MaxMetaWPs, nil, true)
-									SkuSettings:Sub("SkuNav").metapathFollowingStart = v
-									SkuSettings:Sub("SkuNav").metapathFollowingMetapaths = tMetapaths
-									SkuSettings:Sub("SkuNav").metapathFollowingTarget = nil
+									SkuNav.menuRoute = nil
 
 									local tResults = {}
 									for wpIndex, wpName in pairs(wpTable) do
@@ -779,10 +781,8 @@ local function SkuNav_MenuBuilder_WaypointSelectionMenu(aParent, aSortedWaypoint
 											for tK, tV in ipairs(tSortedList) do
 												local tNewMenuEntry = SkuOptions:InjectMenuItems(self, {tResults[tV].metapathLength..";"..L["plus"]..";"..tResults[tV].distanceTargetWp..L[";Meter"]..tResults[tV].direction.."#"..tV}, SkuGenericMenuItem)
 												tNewMenuEntry.OnEnter = function(self, aValue, aName)
-													SkuSettings:Sub("SkuNav").metapathFollowingTarget = tResults[tV].metarouteIndex
-													SkuSettings:Sub("SkuNav").metapathFollowingEndTarget = tResults[tV].targetWpName
+													SkuNav.menuRoute = {start = tSkuWpName, target = tResults[tV].metarouteIndex, endTarget = tResults[tV].targetWpName}
 													SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = nil
-													SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = true
 												end
 											end
 										end
@@ -836,33 +836,27 @@ function SkuNav.WaypointSelectOnAction(self, aValue, aName)
 				SkuNav:EndFollowingWpOrRt()
 			end
 
-			if SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute then
+			if SkuNav.menuRoute then
 				--close rt
+				SkuNav:TakeMenuRoute()
 				SkuSettings:Sub("SkuNav").metapathFollowing = false
-				if SkuSettings:Sub("SkuNav").metapathFollowingStart then
-					if SkuSettings:Sub("SkuNav").metapathFollowingMetapaths then
-						if string.find(SkuSettings:Sub("SkuNav").metapathFollowingStart, "#") then
-							SkuSettings:Sub("SkuNav").metapathFollowingStart = ssub(SkuSettings:Sub("SkuNav").metapathFollowingStart, string.find(SkuSettings:Sub("SkuNav").metapathFollowingStart, "#") + 1)
-						end
-						SkuSettings:Sub("SkuNav").metapathFollowingMetapaths = SkuNav:GetAllMetaTargetsFromWp5(SkuSettings:Sub("SkuNav").metapathFollowingStart, SkuSettings:Sub("SkuNav").routesMaxDistance, SkuNav.MaxMetaWPs, SkuSettings:Sub("SkuNav").metapathFollowingTarget, true)--
-						SkuSettings:Sub("SkuNav").metapathFollowingMetapaths[#SkuSettings:Sub("SkuNav").metapathFollowingMetapaths+1] = SkuSettings:Sub("SkuNav").metapathFollowingEndTarget
-						SkuSettings:Sub("SkuNav").metapathFollowingMetapaths[SkuSettings:Sub("SkuNav").metapathFollowingEndTarget] = SkuSettings:Sub("SkuNav").metapathFollowingMetapaths[SkuSettings:Sub("SkuNav").metapathFollowingTarget]
-						table.insert(SkuSettings:Sub("SkuNav").metapathFollowingMetapaths[SkuSettings:Sub("SkuNav").metapathFollowingEndTarget].pathWps, SkuSettings:Sub("SkuNav").metapathFollowingEndTarget)
-						SkuSettings:Sub("SkuNav").metapathFollowingTarget = SkuSettings:Sub("SkuNav").metapathFollowingEndTarget
-						
-						local tBaseName = SkuNav:StripBaseNameFromWaypointName(SkuSettings:Sub("SkuNav").metapathFollowingTarget)
-						if tBaseName then
-							SkuNav.lastSelectedWaypointFullName = SkuSettings:Sub("SkuNav").metapathFollowingTarget
-						end						
-						
-						SkuSettings:Sub("SkuNav").metapathFollowingCurrentWp = 1
-						SkuSettings:Sub("SkuNav").metapathFollowing = true
-						SkuNav:SelectWP(SkuSettings:Sub("SkuNav").metapathFollowingStart, true)
-						SkuOptions.Voice:OutputStringBTtts(L["Metaroute folgen gestartet"], false, true, 0.2)
-						SkuOptions:CloseMenu()
-						SkuDispatcher:TriggerSkuEvent("SKU_CLOSEROUTE_STARTED")
-					end
+				SkuSettings:Sub("SkuNav").metapathFollowingMetapaths = SkuNav:GetAllMetaTargetsFromWp5(SkuSettings:Sub("SkuNav").metapathFollowingStart, SkuSettings:Sub("SkuNav").routesMaxDistance, SkuNav.MaxMetaWPs, SkuSettings:Sub("SkuNav").metapathFollowingTarget, true)--
+				SkuSettings:Sub("SkuNav").metapathFollowingMetapaths[#SkuSettings:Sub("SkuNav").metapathFollowingMetapaths+1] = SkuSettings:Sub("SkuNav").metapathFollowingEndTarget
+				SkuSettings:Sub("SkuNav").metapathFollowingMetapaths[SkuSettings:Sub("SkuNav").metapathFollowingEndTarget] = SkuSettings:Sub("SkuNav").metapathFollowingMetapaths[SkuSettings:Sub("SkuNav").metapathFollowingTarget]
+				table.insert(SkuSettings:Sub("SkuNav").metapathFollowingMetapaths[SkuSettings:Sub("SkuNav").metapathFollowingEndTarget].pathWps, SkuSettings:Sub("SkuNav").metapathFollowingEndTarget)
+				SkuSettings:Sub("SkuNav").metapathFollowingTarget = SkuSettings:Sub("SkuNav").metapathFollowingEndTarget
+
+				local tBaseName = SkuNav:StripBaseNameFromWaypointName(SkuSettings:Sub("SkuNav").metapathFollowingTarget)
+				if tBaseName then
+					SkuNav.lastSelectedWaypointFullName = SkuSettings:Sub("SkuNav").metapathFollowingTarget
 				end
+
+				SkuSettings:Sub("SkuNav").metapathFollowingCurrentWp = 1
+				SkuSettings:Sub("SkuNav").metapathFollowing = true
+				SkuNav:SelectWP(SkuSettings:Sub("SkuNav").metapathFollowingStart, true)
+				SkuOptions.Voice:OutputStringBTtts(L["Metaroute folgen gestartet"], false, true, 0.2)
+				SkuOptions:CloseMenu()
+				SkuDispatcher:TriggerSkuEvent("SKU_CLOSEROUTE_STARTED")
 			else
 				--just a wp
 				if aName == L["Auswählen"] and SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_NPC then
@@ -906,7 +900,7 @@ end
 -- Builds the "current map, by distance" waypoint list into aParentNode.
 function SkuNav.WaypointsCurrentMapBuildChildren(self)
 	local tAutoLen = slen(L["auto"]) + 1
-				SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
+				tForgetMenuTargets()
 				local tCurrentAreaId = SkuNav:GetAreaIdFromUiMapId(SkuNav:GetBestMapForUnit("player"))
 				local tSubAreaIds = SkuNav:GetSubAreaIds(tCurrentAreaId)
 				tSubAreaIds[tCurrentAreaId] = tCurrentAreaId
@@ -1440,7 +1434,7 @@ function SkuNav:MenuBuilder(aParentEntry)
 		tNewMenuEntry.isSelect = true
 		tNewMenuEntry.OnAction = SkuNav.WaypointSelectOnAction
 		tNewMenuEntry.BuildChildren = function(self)
-			SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
+			tForgetMenuTargets()
 			--wps in current map sortet by range
 			local tNewMenuEntry = SkuOptions:InjectMenuItems(self, {L["Aktuelle Karte Entfernung"]}, SkuGenericMenuItem)
 			tNewMenuEntry.id = "navWaypointCurrentMap"
@@ -1454,9 +1448,7 @@ function SkuNav:MenuBuilder(aParentEntry)
 				tNewMenuEntry.dynamic = true
 				tNewMenuEntry.sorting = true
 				tNewMenuEntry.BuildChildren = function(self)
-					for i, v in pairs(SkuSettings:Sub("SkuNav").RecentWPs) do
-						--dprint("recent: ", i, v)
-					end
+					tForgetMenuTargets()
 					if #SkuSettings:Sub("SkuNav").RecentWPs == 0 then
 						local tNewMenuEntry = SkuOptions:InjectMenuItems(self, {L["Empty;list"]}, SkuGenericMenuItem)
 					else
@@ -1470,7 +1462,7 @@ function SkuNav:MenuBuilder(aParentEntry)
 			tNewMenuEntry.dynamic = true
 			tNewMenuEntry.sorting = true
 			tNewMenuEntry.BuildChildren = function(self)
-				SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
+				tForgetMenuTargets()
 				local tPlayerContintentId = select(3, SkuNav:GetAreaData(SkuNav:GetCurrentAreaId()))
 				local tWaypointList = SkuNav:ListWaypoints2(false, nil, nil, tPlayerContintentId, nil, true, true)
 		
@@ -1486,7 +1478,7 @@ function SkuNav:MenuBuilder(aParentEntry)
 			tNewMenuEntry.dynamic = true
 			tNewMenuEntry.sorting = true
 			tNewMenuEntry.BuildChildren = function(self)
-				SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
+				tForgetMenuTargets()
 				local tCurrentAreaId = SkuNav:GetAreaIdFromUiMapId(SkuNav:GetBestMapForUnit("player"))
 				local tSubAreaIds = SkuNav:GetSubAreaIds(tCurrentAreaId)
 				tSubAreaIds[tCurrentAreaId] = tCurrentAreaId

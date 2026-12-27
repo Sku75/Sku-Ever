@@ -2254,7 +2254,7 @@ end
 SkuNav.CurrentStandardWpReachedRange = 0
 
 -- [Engine route reach, Forever 25.11.2026] Is the route that runs now an engine route? The mark sits on the route data itself, so it
--- survives a reload and the "put the route back after a menu overwrote it" case.
+-- survives a reload.
 function SkuNav:IsFollowingEngineRoute()
 	if not Sku.isForever then return false end
 	local tS = SkuSettings:Sub("SkuNav")
@@ -2684,9 +2684,9 @@ function SkuNav:ProcessPlayerDead()
 			if #tSortedWaypointList == 0 then
 				SkuNav:SelectWP(L["Quick waypoint"]..";4", true)
 			else
-				SkuNav:BackupFollowState()
 				local tMetapaths = SkuNav:GetAllMetaTargetsFromWp5(SkuNav:GetCleanWpName(tSortedWaypointList[1]), SkuSettings:Sub("SkuNav").routesMaxDistance, SkuNav.MaxMetaWPs, nil, true)
 				SkuSettings:Sub("SkuNav").metapathFollowingStart = SkuNav:GetCleanWpName(tSortedWaypointList[1])
+				SkuSettings:Sub("SkuNav").metapathFollowingTarget = nil   -- not the one of an earlier route when there is no way to the corpse
 				SkuSettings:Sub("SkuNav").metapathFollowingMetapaths = tMetapaths
 
 				local tResults = {}
@@ -2723,7 +2723,6 @@ function SkuNav:ProcessPlayerDead()
 						if string.find(tResults[tV].targetWpName, L["Quick waypoint"]..";4") and tV then
 							SkuSettings:Sub("SkuNav").metapathFollowingTarget = tResults[tV].metarouteIndex
 							SkuSettings:Sub("SkuNav").metapathFollowingEndTarget = tResults[tV].targetWpName
-							SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = true
 							break
 						end
 					end
@@ -2970,16 +2969,6 @@ function SkuNav:ProcessCheckReachingWp()
 				local distance = SkuNav:GetDistanceToWp(SkuSettings:Sub("SkuNav").selectedWaypoint) or 0
 				if distance then
 					local tDistanceMod = SkuNav.CurrentStandardWpReachedRange --0
-					if Sku.isForever and SkuNav.followBackup then
-						-- a menu overwrote the data of the running route: put it back instead of ending the route
-						local tS = SkuSettings:Sub("SkuNav")
-						local tB = SkuNav.followBackup
-						if not (tS.metapathFollowingTarget and tS.metapathFollowingMetapaths and tS.metapathFollowingMetapaths[tS.metapathFollowingTarget]) then
-							tS.metapathFollowingStart, tS.metapathFollowingMetapaths, tS.metapathFollowingTarget, tS.metapathFollowingEndTarget = tB.start, tB.metapaths, tB.target, tB.endTarget
-							dprint("follow state restored after menu overwrite")
-						end
-						SkuNav.followBackup = nil
-					end
 					-- [Engine route reach, Forever 25.11.2026] The points of an engine route lie on corners and in narrow spots (the map
 					-- data ask for 0.5 to 1 yd): they count at 1 yd (size 1, no extra reach), whatever the reach setting says. The last
 					-- point (the target itself) and Sku's own routes keep the setting.
@@ -3953,24 +3942,22 @@ function SkuNav:ForeverKeepEntriesNearLastRouteWp(aFound, aX, aY)
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
--- [Forever] The route menus (entry point lists) write their own route data into the same fields that the running route
--- follows. Keep the references (no copy, no cost) of a running route, so that it can be put back when a point is reached.
-function SkuNav:BackupFollowState()
-	if not Sku.isForever then return end
-	local tS = SkuSettings:Sub("SkuNav")
-	if tS.metapathFollowing == true and tS.metapathFollowingMetapaths and tS.metapathFollowingTarget then
-		SkuNav.followBackup = {start = tS.metapathFollowingStart, metapaths = tS.metapathFollowingMetapaths, target = tS.metapathFollowingTarget, endTarget = tS.metapathFollowingEndTarget}
-	end
-end
-
 -- The route that is being followed: its metapath table (the identity of the route: every start makes a new one) and the entry with
--- pathWps. nil without a route, also while a menu has overwritten the fields (see BackupFollowState).
+-- pathWps. nil without a route or without a way.
 function SkuNav:RunningRoute()
 	local tS = SkuSettings:Sub("SkuNav")
 	if tS.metapathFollowing ~= true then return nil end
 	local tMetapaths, tTarget = tS.metapathFollowingMetapaths, tS.metapathFollowingTarget
 	if not (tTarget and tMetapaths and tMetapaths[tTarget] and tMetapaths[tTarget].pathWps) then return nil end
 	return tMetapaths, tMetapaths[tTarget]
+end
+
+-- The lists of ways to one target ("Route" and "Closest route" of a quest goal, "Nahe Routen" of a waypoint) keep the target under the
+-- cursor in SkuNav.menuRoute = {start, target, endTarget}, nil while the cursor is on no such target. In the fields of the running route
+-- they ended it as soon as somebody only looked (19.12.2026). The select action takes them over, after the old route has ended.
+function SkuNav:TakeMenuRoute()
+	local tS, tMenu = SkuSettings:Sub("SkuNav"), SkuNav.menuRoute
+	tS.metapathFollowingStart, tS.metapathFollowingTarget, tS.metapathFollowingEndTarget = tMenu.start, tMenu.target, tMenu.endTarget
 end
 
 function SkuNav:EndFollowingWpOrRt()
@@ -4406,14 +4393,13 @@ function SkuNav:UpdateQuickWP(aWpName, aSilent, x, y)
 					if #tSortedList > 0 then
 						SkuSettings:Sub("SkuNav").metapathFollowingTarget = tResults[tSortedList[1]].metarouteIndex
 						SkuSettings:Sub("SkuNav").metapathFollowingEndTarget = tResults[tSortedList[1]].targetWpName
-						SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = true
 						--tCoveredWps[tSortedList[1]] = true
 					end
 
 					SkuSettings:Sub("SkuNav").metapathFollowingStart = tSortedWaypointList[1]
 
 					SkuSettings:Sub("SkuNav").metapathFollowing = false
-					if SkuSettings:Sub("SkuNav").metapathFollowingStart then
+					if #tSortedList > 0 then
 						if string.find(SkuSettings:Sub("SkuNav").metapathFollowingStart, "#") then
 							SkuSettings:Sub("SkuNav").metapathFollowingStart = string.sub(SkuSettings:Sub("SkuNav").metapathFollowingStart, string.find(SkuSettings:Sub("SkuNav").metapathFollowingStart, "#") + 1)
 						end

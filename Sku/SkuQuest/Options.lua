@@ -1456,32 +1456,25 @@ local function CreateRtWpSubmenu(aParent, aGroups, aQuestID, aIsSorted, aLogInde
 						SkuOptions.Voice:OutputStringBTtts(L["Recording in progress"], false, true, 0.3, true)
 						return
 					end
+					if not SkuNav.menuRoute then return end
 					if SkuOptions.db.profile["SkuNav"].metapathFollowing == true or SkuOptions.db.profile["SkuNav"].selectedWaypoint ~= "" then
 						SkuNav:EndFollowingWpOrRt()
 					end
+					SkuNav:TakeMenuRoute()
 					SkuOptions.db.profile["SkuNav"].metapathFollowing = false
 
-					if SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths then
-						if string.find(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, "#") then
-							SkuOptions.db.profile["SkuNav"].metapathFollowingStart = string.sub(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, string.find(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, "#") + 1)
-						end
-						SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths = SkuNav:GetAllMetaTargetsFromWp5(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, SkuOptions.db.profile["SkuNav"].routesMaxDistance, SkuNav.MaxMetaWPs, aName)--
-						if not SkuOptions.db.profile["SkuNav"].metapathFollowingTarget then
-							SkuOptions.db.profile["SkuNav"].metapathFollowingTarget = aName
-						end
-						SkuOptions.db.profile["SkuNav"].metapathFollowingCurrentWp = 1
-						SkuOptions.db.profile["SkuNav"].metapathFollowing = true
+					SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths = SkuNav:GetAllMetaTargetsFromWp5(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, SkuOptions.db.profile["SkuNav"].routesMaxDistance, SkuNav.MaxMetaWPs, aName)--
+					SkuOptions.db.profile["SkuNav"].metapathFollowingCurrentWp = 1
+					SkuOptions.db.profile["SkuNav"].metapathFollowing = true
 
-						SkuNav:SelectWP(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, true)
-						SkuOptions.Voice:OutputStringBTtts(L["Following metaroute"], false, true, 0.2)
+					SkuNav:SelectWP(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, true)
+					SkuOptions.Voice:OutputStringBTtts(L["Following metaroute"], false, true, 0.2)
 
-						SkuOptions:CloseMenu()
-						SkuDispatcher:TriggerSkuEvent("SKU_ROUTE_STARTED")
-					end
-
+					SkuOptions:CloseMenu()
+					SkuDispatcher:TriggerSkuEvent("SKU_ROUTE_STARTED")
 				end
 				tNewMenuSubEntry1.BuildChildren = function(self)
-					SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_CloseRoute = nil
+					SkuNav.menuRoute = nil
 					local tSortedWaypointList = BuildSortedUniqueRouteWps(SkuNav:SkuEntryCandidates(tRoutesInRange, wpTable))
 					-- [Forever, 27.11.2026] only new NPCs the engine takes over: no Sku entry points, engine entries only
 					if SkuNav:AllEngineOnly(wpTable) then tSortedWaypointList = {} end
@@ -1491,13 +1484,7 @@ local function CreateRtWpSubmenu(aParent, aGroups, aQuestID, aIsSorted, aLogInde
 							local tNewMenuEntry = SkuOptions:InjectMenuItems(self, {L["Empty;list"]}, SkuGenericMenuItem)
 						end
 					else
-						-- Vorlage-Struktur wiederhergestellt: pro nahegelegenem Einstiegs-Wp ein
-						-- "Entry point: …"-Zwischenmenü, dessen BuildChildren erst die Metapaths
-						-- für GENAU diesen Einstiegspunkt setzt und die WP-Auswahl daraus baut.
-						-- In der vorherigen flachen Variante wurde metapathFollowingStart/-Metapaths
-						-- bereits an dieser Stelle (Route.BuildChildren) gesetzt; das hat für die
-						-- Routenfortführung nicht zuverlässig funktioniert (Abbruch nach erstem
-						-- Wp mit "Route folgen beendet").
+						-- one "Entry point" level per nearby entry point; its ways are computed when it is opened
 						local tCount = 0
 						for k, v in SkuSpairs(tSortedWaypointList) do
 							if tCount < SkuNav.MaxSkuEntryPoints(10) then
@@ -1511,11 +1498,8 @@ local function CreateRtWpSubmenu(aParent, aGroups, aQuestID, aIsSorted, aLogInde
 									if #tSortedWaypointList == 0 then
 										local tNewMenuEntry = SkuOptions:InjectMenuItems(self, {L["Empty;list"]}, SkuGenericMenuItem)
 									else
-										SkuNav:BackupFollowState()
 										local tMetapaths = SkuNav:GetAllMetaTargetsFromWp5(string.sub(v, string.find(v, "#") + 1), SkuOptions.db.profile["SkuNav"].routesMaxDistance, SkuNav.MaxMetaWPs)--
-										SkuOptions.db.profile["SkuNav"].metapathFollowingStart = v
-										SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths = tMetapaths
-										SkuOptions.db.profile["SkuNav"].metapathFollowingTarget = nil
+										SkuNav.menuRoute = nil
 
 										do -- build route choices
 											local tData = {}
@@ -1558,7 +1542,7 @@ local function CreateRtWpSubmenu(aParent, aGroups, aQuestID, aIsSorted, aLogInde
 
 															local tNewMenuEntry = SkuOptions:InjectMenuItems(self, { SkuNav:getAnnotatedWaypointLabel(tDistText .. "#" .. tV, tV) }, SkuGenericMenuItem)
 															tNewMenuEntry.OnEnter = function(self, aValue, aName)
-																SkuOptions.db.profile["SkuNav"].metapathFollowingTarget = tV
+																SkuNav.menuRoute = {start = tSkuWpName, target = tV}
 																		SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = nil
 															end
 															tCoveredWps[tV] = true
@@ -1603,28 +1587,22 @@ local function CreateRtWpSubmenu(aParent, aGroups, aQuestID, aIsSorted, aLogInde
 						SkuOptions.Voice:OutputStringBTtts(L["Recording in progress"], false, true, 0.3, true)
 						return
 					end
+					if not SkuNav.menuRoute then return end
 					if SkuOptions.db.profile["SkuNav"].metapathFollowing == true or SkuOptions.db.profile["SkuNav"].selectedWaypoint ~= "" then
 						SkuNav:EndFollowingWpOrRt()
 					end
+					SkuNav:TakeMenuRoute()
 					SkuOptions.db.profile["SkuNav"].metapathFollowing = false
-					if SkuOptions.db.profile["SkuNav"].metapathFollowingStart then
-						if SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths then
-							if string.find(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, "#") then
-								SkuOptions.db.profile["SkuNav"].metapathFollowingStart = string.sub(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, string.find(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, "#") + 1)
-							end
-							SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths = SkuNav:GetAllMetaTargetsFromWp5(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, SkuOptions.db.profile["SkuNav"].routesMaxDistance, SkuNav.MaxMetaWPs, SkuOptions.db.profile["SkuNav"].metapathFollowingTarget, true)--
-							--setmetatable(SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths, SkuPrintMTWo)
-							SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths[#SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths+1] = SkuOptions.db.profile["SkuNav"].metapathFollowingEndTarget
-							SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths[SkuOptions.db.profile["SkuNav"].metapathFollowingEndTarget] = SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths[SkuOptions.db.profile["SkuNav"].metapathFollowingTarget]
-							table.insert(SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths[SkuOptions.db.profile["SkuNav"].metapathFollowingEndTarget].pathWps, SkuOptions.db.profile["SkuNav"].metapathFollowingEndTarget)
-							SkuOptions.db.profile["SkuNav"].metapathFollowingTarget = SkuOptions.db.profile["SkuNav"].metapathFollowingEndTarget
-							SkuOptions.db.profile["SkuNav"].metapathFollowingCurrentWp = 1
-							SkuOptions.db.profile["SkuNav"].metapathFollowing = true
-							SkuNav:SelectWP(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, true)
-							SkuOptions.Voice:OutputStringBTtts(L["Metaroute folgen gestartet"], false, true, 0.2)
-							SkuOptions:CloseMenu()
-						end
-					end
+					SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths = SkuNav:GetAllMetaTargetsFromWp5(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, SkuOptions.db.profile["SkuNav"].routesMaxDistance, SkuNav.MaxMetaWPs, SkuOptions.db.profile["SkuNav"].metapathFollowingTarget, true)--
+					SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths[#SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths+1] = SkuOptions.db.profile["SkuNav"].metapathFollowingEndTarget
+					SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths[SkuOptions.db.profile["SkuNav"].metapathFollowingEndTarget] = SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths[SkuOptions.db.profile["SkuNav"].metapathFollowingTarget]
+					table.insert(SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths[SkuOptions.db.profile["SkuNav"].metapathFollowingEndTarget].pathWps, SkuOptions.db.profile["SkuNav"].metapathFollowingEndTarget)
+					SkuOptions.db.profile["SkuNav"].metapathFollowingTarget = SkuOptions.db.profile["SkuNav"].metapathFollowingEndTarget
+					SkuOptions.db.profile["SkuNav"].metapathFollowingCurrentWp = 1
+					SkuOptions.db.profile["SkuNav"].metapathFollowing = true
+					SkuNav:SelectWP(SkuOptions.db.profile["SkuNav"].metapathFollowingStart, true)
+					SkuOptions.Voice:OutputStringBTtts(L["Metaroute folgen gestartet"], false, true, 0.2)
+					SkuOptions:CloseMenu()
 				end
 				tNewMenuSubEntry1.BuildChildren = function(self)
 					local tMaxAllowedDistanceToTargetWp = 500
@@ -1649,11 +1627,8 @@ local function CreateRtWpSubmenu(aParent, aGroups, aQuestID, aIsSorted, aLogInde
 									if #tSortedWaypointList == 0 then
 										local tNewMenuEntry = SkuOptions:InjectMenuItems(self, {L["Empty;list"]}, SkuGenericMenuItem)
 									else
-										SkuNav:BackupFollowState()
 										local tMetapaths = SkuNav:GetAllMetaTargetsFromWp5(string.sub(v, string.find(v, "#") + 1), SkuOptions.db.profile["SkuNav"].routesMaxDistance, SkuNav.MaxMetaWPs, nil, true)
-										SkuOptions.db.profile["SkuNav"].metapathFollowingStart = v
-										SkuOptions.db.profile["SkuNav"].metapathFollowingMetapaths = tMetapaths
-										SkuOptions.db.profile["SkuNav"].metapathFollowingTarget = nil
+										SkuNav.menuRoute = nil
 
 										local tResults = {}
 										for wpIndex, wpName in pairs(wpTable) do
@@ -1699,8 +1674,7 @@ local function CreateRtWpSubmenu(aParent, aGroups, aQuestID, aIsSorted, aLogInde
 												for tK, tV in ipairs(tSortedList) do
 													local tNewMenuEntry = SkuOptions:InjectMenuItems(self, { SkuNav:getAnnotatedWaypointLabel(tResults[tV].metapathLength .. ";" .. L["plus"] .. ";" .. tResults[tV].distanceTargetWp .. L[";Meter"] .. tResults[tV].direction .. "#" .. tV, tV) }, SkuGenericMenuItem)
 													tNewMenuEntry.OnEnter = function(self, aValue, aName)
-														SkuOptions.db.profile["SkuNav"].metapathFollowingTarget = tResults[tV].metarouteIndex
-														SkuOptions.db.profile["SkuNav"].metapathFollowingEndTarget = tResults[tV].targetWpName
+														SkuNav.menuRoute = {start = tSkuWpName, target = tResults[tV].metarouteIndex, endTarget = tResults[tV].targetWpName}
 																			SkuOptions.SkuNav_MenuBuilder_WaypointSelectionMenu_EngineTarget = nil
 													end
 													tCoveredWps[tV] = true

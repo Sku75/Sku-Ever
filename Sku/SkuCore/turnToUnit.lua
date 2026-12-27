@@ -338,7 +338,14 @@ function TurnToUnit:TurnToUnitStartTuring(aUnitId, aGameMarker, aSkuMarker)
          TurnToUnit.skuMarker = aSkuMarker
       
          TurnToUnit.searching = true
-         TurnToUnit.time = 1.5 / SkuSettings:Sub("SkuCore").turnToUnit.speed
+         -- The sweep only notices a plate that comes INTO view. A target that is
+         -- in view already has to leave it and come back, so the sweep must be
+         -- long enough for a full circle plus a reserve (400 degrees;
+         -- cameraYawMoveSpeed is degrees per second at speed 1). At most 4: a
+         -- turn to a waypoint lowers that CVar for a moment.
+         local tYawSpeed = tonumber(GetCVar("cameraYawMoveSpeed")) or 180
+         TurnToUnit.time = math.max(1.5, math.min(4, 400 / tYawSpeed)) / SkuSettings:Sub("SkuCore").turnToUnit.speed
+         dprint("TurnToUnit search, cameraYawMoveSpeed", tYawSpeed, "seconds", TurnToUnit.time)
          -- [Kamera-Entkopplung 41.02.07] Kamera-Snap NUR im SkuStandard.
          -- Bei Freigabe (skuStandard==false) bleibt die freie Kamera des
          -- Nutzers erhalten; die Drehung selbst (MoveViewRightStart unten)

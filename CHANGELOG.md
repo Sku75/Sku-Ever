@@ -2,6 +2,30 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.06 (27.12.2026)
+
+### Kurzfassung
+- Behoben: Wer bei laufender Route nur nachsah, wie weit ein anderes Ziel ist ("Route" oder "Nahe Route" einer Quest, "Nahe Routen" eines Wegpunkts), und das Menü ohne Auswahl schloss, verlor seine Route am nächsten Punkt mit "Route folgen beendet". Jetzt läuft sie weiter.
+- Behoben: Die Taste "Zu Einheit drehen" fand einen Gegner, der schon vor dir stand, oft nicht und drehte dich von ihm weg. Jetzt findet sie ihn.
+- Neu im Installer: AtlasLoot Continued 13392 (WoW Forever), 13391 (Anniversary) und 13389 (Classic Era).
+- Beide Behebungen sind im Spiel getestet, noch auf dem Stand 0.93, nicht mit 1.05 zusammen. Nur WoW Forever.
+
+### Routenlisten ansehen, ohne die laufende Route zu beenden
+Was: Die Listen "Route" und "Nahe Route" (Questmenü unter Ziel, Annahme und Abgabe, auch in der Questdatenbank) und "Nahe Routen" eines Wegpunkts schrieben schon beim Ansehen in die Daten der laufenden Route. Jetzt merken sie sich das Ziel unter dem Cursor getrennt; erst Enter startet die neue Route, wie bisher mit "aktuelles folgen beendet". Enter auf "liste leer" tut nichts, die Route läuft weiter. Mitbehoben: "Auswählen" nach "Nahe Routen", die Listen "Letzte", "Alle aktueller Kontinent" und "Aktuelle Karte Entfernung mit Auto" konnten ein vorher nur angesehenes Ziel starten, und der Leichenlauf konnte das Ziel einer früheren Route übernehmen, wenn es keinen Weg zur Leiche gab.
+Wie: SkuNav/Options.lua und SkuQuest/Options.lua (Merkzettel SkuNav.menuRoute, übernommen von SkuNav:TakeMenuRoute in SkuNav/Core.lua). Die alte Sicherung, die eine überschriebene Route zurückholen sollte (BackupFollowState) und nicht immer griff, ist ausgebaut, ebenso die Absicherung dagegen in SkuNav/Detour.lua.
+Grenzen: Im Spiel getestet sind "Route" ansehen mit Escape bei laufender Engine-Route, "Route" und "Nahe Routen" mit Enter und der Engine-Eintrag einer Quest. Nicht im Spiel gesehen: "Nahe Route" der Quest, "Nahe Routen" mit Escape, "Auswählen" und "Letzte" nach einem angesehenen Ziel.
+
+### Zu Einheit drehen
+Was: Die Taste (SKU_KEY_TURNTOUNIT1, Ziel ab Werk "target") dreht dich, bis die Namensplakette des Ziels ins Bild kommt. Ein Gegner, der schon im Bild ist, muss dafür einmal hinaus und wieder hinein. Die Suche drehte bei der Vorgabe des Spiels (cameraYawMoveSpeed 180) nur etwa 270 Grad und fand ihn dann nicht. Jetzt dreht sie gut einen vollen Kreis.
+Wie: SkuCore/turnToUnit.lua, Suchzeit aus cameraYawMoveSpeed (400 Grad, mindestens 1,5 und höchstens 4 Sekunden, geteilt durch die eingestellte Geschwindigkeit).
+Grenzen: Die Drehung zu einem Gegner hinter dir dauert einen Hauch länger als bisher. Im Spiel getestet mit einer Jägerin: 18 Suchen, alle fanden den Gegner, danach sofort schießen ging.
+
+### Downloads
+- Sku-Ever-1.06.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 1.05.
+- Der Installer bringt neuere Fassungen von AtlasLoot Continued mit: 13392 für WoW Forever, 13391 für Anniversary, 13389 für Classic Era. Die Stellen, die Sku von AtlasLoot nutzt, sind gleich geblieben (im Code nachgelesen, nicht im Spiel geprüft). AtlasLoot öffnet nach dem Update beim ersten Einloggen einmal sein Fenster "What's new".
+- Nach dem Update WoW neu starten, damit auch die neue AtlasLoot-Fassung sicher ganz geladen wird. Für Sku allein genügt /reload.
+
 ## Sku-Ever 1.05 (27.12.2026)
 
 ### Kurzfassung
