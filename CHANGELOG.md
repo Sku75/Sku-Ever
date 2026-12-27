@@ -2,6 +2,22 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.05 (27.12.2026)
+
+### Kurzfassung
+- Quests aus dem Datenpaket, deren Geber oder Abgabe-NPC in Skus Tabelle keinen Ort hatte, zeigen jetzt einen Ort im Questbuch. Beispiel: "Der Kopf des Hexendoktors" (Abgabe bei Erzmagier Lan'dalock in Dalaran) hatte keine Abgabe.
+- Betroffen waren sieben NPCs: Erzmagier Lan'dalock, Groundskeeper Lomar, Minor Manifestation of Water, Mor'vek, Deathstalker Agent, Sulhasa und Griniblix the Spectator.
+- Im Spiel bestätigt für "Der Kopf des Hexendoktors". Die übrigen sechs NPCs sind nicht einzeln geprüft. Nur WoW Forever. Wer 1.04 hat: nach dem Update neu starten oder /reload.
+
+### Orte für Quest-NPCs ohne Spawn
+Was: Skus Tabelle führt einige NPCs nur als Platzhalter ("[UNUSED] ...") ohne Ort. Das Datenpaket ergänzt Sku nur dort, wo Sku nichts hat, und lieferte Orte nur für Gebiete, die Sku nicht kennt. Quests, die bei so einem NPC beginnen oder enden, hatten deshalb im Questbuch keinen Geber oder keine Abgabe. Jetzt trägt das Datenpaket für diese sieben NPCs die Orte aus Questie Forever nach.
+Wie: SkuPacks/DataPack_ForeverQuests.lua (Abschnitt npcSpawns, sieben Zeilen neu, alles andere unverändert). Der Lader füllt sie nur in eine leere Spawn-Tabelle. Die Nachbearbeitung läuft beim Bau des Datenpakets mit (navpack/mk_npcspawnfill.py) und betrifft nur Geber und Abgabe-NPCs des Pakets, keine Platzhalter allgemein.
+Grenzen: Nur Quests des Datenpakets. NPCs, die Questie Forever selbst ohne Ort führt, bleiben ohne Ort.
+
+### Downloads
+- Sku-Ever-1.05.zip, Sku-Ever-Spielordner.zip und SkuPacks.zip sind neu.
+- Die übrigen ZIPs und der Installer sind unverändert gegenüber 1.04.
+
 ## Sku-Ever 1.04 (26.12.2026)
 
 ### Kurzfassung
