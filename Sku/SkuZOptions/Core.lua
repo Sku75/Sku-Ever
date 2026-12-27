@@ -2528,6 +2528,14 @@ function SkuOptions:CreateMainFrame()
 							end
 						for _, tChild in ipairs(self.children) do tChild.noStepUpAfterSelect = true end
 					end
+
+					-- Last entry on purpose: one press sets everything that decides what is said about a target (SkuMob/Options.lua).
+					if Sku.isForever and SkuMob.TA and SkuMob.TA.ApplySkuStandard then
+						local tStandardEntry = SkuOptions:InjectMenuItems(self, {Sku.deEn("Sku Standard für Zielansagen einstellen", "Set Sku standard for target announcements", "Régler le standard Sku pour les annonces de cible")}, SkuGenericMenuItem)
+						tStandardEntry.OnAction = function()
+							SkuMob.TA:ApplySkuStandard()
+						end
+					end
 				-- [41.05->W8] Visuelle Hilfen: nach Einstellungen -> Visuelle Hilfen
 					-- verschoben (SkuCore:MenuBuilder); Logik weiter in SkuCore\visualAids.lua.
 

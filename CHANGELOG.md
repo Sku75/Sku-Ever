@@ -2,6 +2,23 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.07 (27.12.2026)
+
+### Kurzfassung
+- Neu im Schnellmenü, ganz unten: "Sku Standard für Zielansagen einstellen". Einmal Enter stellt alles, was beim Anvisieren gesagt wird, auf eine erprobte Einstellung, in Sku und im Spiel.
+- Danach gilt: Name und Stufe bei Gegnern, keine Spielernamen beim Zielwechsel, und das Leben des Ziels als Zahl, die in Zehnerschritten mitläuft.
+- Nur WoW Forever. Außerhalb des Spiels geprüft, noch nicht im Spiel getestet.
+
+### Sku Standard für Zielansagen einstellen
+Was: Der Punkt setzt die ganze Ziel Ansage (im Kampf, nicht im Kampf, auf Abfrage), die weiteren Zieloptionen und im Spiel die Kampfansagen: an, ohne Zielnamen, Leben des Ziels alle 10 Prozent. Er hilft auch, wenn trotz ausgeschalteter Ziel Ansage weiter Spielernamen kommen: Die spricht dann das Spiel selbst ("Zielname ansagen"), und dafür gab es in Sku keinen Schalter mehr. Die Taste "Ziel ansagen" kommt auf Plus (Haupttastatur). Eine andere Taste, die dort lag, wird zur zweiten Taste. Ist Plus schon belegt, bleibt die Belegung, und Sku sagt es.
+Wie: SkuMob/Options.lua (SkuMob.TA:ApplySkuStandard), Menüpunkt in SkuZOptions/Core.lua.
+Grenzen: Der Punkt überschreibt die eigenen Einstellungen zur Zielansage ohne Rückfrage, für das ganze Profil. Im Kampf geht er nicht, das sagt Sku dann. Stimmen, Tempo, Lautstärke und die weiche Zielerfassung bleiben, wie sie sind.
+
+### Downloads
+- Sku-Ever-1.07.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 1.06.
+- Nach dem Update genügt /reload.
+
 ## Sku-Ever 1.06 (27.12.2026)
 
 ### Kurzfassung

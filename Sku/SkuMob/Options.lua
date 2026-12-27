@@ -853,6 +853,95 @@ function TA:SetFor(aIsQuery)
 end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
+-- Schnellmenü -> "Sku Standard für Zielansagen einstellen": sets everything that decides what is said about a target to
+-- one tried setup, Sku's side and the game's. Only on the player's request, never by itself. Left alone on purpose:
+-- voices, speed and volume (voice numbers differ from computer to computer) and soft targeting.
+local tStandardChanges = {
+	inCombat = { player = { name = false, class = false }, pet = { name = false, owner = false } },
+	outOfCombat = { player = { name = false, title = false, guild = false, level = false, race = false, class = false } },
+	queryInCombat = { npc = { questBoss = true } },
+	queryOutOfCombat = { player = { realm = false } },
+}
+-- The game's combat audio alerts: on, no target name (it would come in one line with the health), the target's health
+-- every 10 percent, up and down, as "HealthNoPercent". false = the game's own default.
+local tStandardCVars = {
+	{ "CAAEnabled", "1" },
+	{ "CAASayTargetName", "0" },
+	{ "CAATargetHealthPercent", "1" },
+	{ "CAATargetHealthFormat", "4" },
+	{ "CAATargetHealthThrottle", false },
+	{ "CAATargetDeathBehavior", false },
+}
+local STANDARD_KEY_CONST, STANDARD_KEY = "SKU_KEY_OUTPUTHARDTARGET", "+"
+
+-- "Ziel ansagen" on the plus key of the main keyboard. A key the player had there moves to the second key if that is
+-- free. If plus already does something else, for Sku or for the game, it keeps that: returns false.
+local function tApplyStandardKey()
+	if SkuOptions:SkuKeyBindsGetBinding(STANDARD_KEY_CONST) == STANDARD_KEY or SkuOptions:SkuKeyBindsGetBinding2(STANDARD_KEY_CONST) == STANDARD_KEY then
+		return true
+	end
+	if SkuOptions:SkuKeyBindsCheckBound(STANDARD_KEY) or SkuCore:CheckBound(STANDARD_KEY) then return false end
+	local tOld = SkuOptions:SkuKeyBindsGetBinding(STANDARD_KEY_CONST) or ""
+	if tOld ~= "" and SkuOptions:SkuKeyBindsGetBinding2(STANDARD_KEY_CONST) == "" then
+		SkuOptions:SkuKeyBindsSetBinding2(STANDARD_KEY_CONST, tOld)
+	end
+	return SkuOptions:SkuKeyBindsSetBinding(STANDARD_KEY_CONST, STANDARD_KEY) == true
+end
+
+function TA:ApplySkuStandard()
+	local function tSay(aText)
+		SkuOptions.Voice:OutputStringBTtts(aText, true, true, 0.2, nil, nil, nil, 2)
+	end
+	if InCombatLockdown() then
+		tSay(Sku.deEn("Geht nicht im Kampf", "Not possible in combat", "Impossible en combat"))
+		return
+	end
+
+	self:ResetAll()
+	local tSets = self:Data().sets
+	for tSet, tCats in pairs(tStandardChanges) do
+		for tCat, tKeys in pairs(tCats) do
+			for tKey, tValue in pairs(tKeys) do tSets[tSet][tCat][tKey] = tValue end
+		end
+	end
+
+	local tDb = SkuSettings:Sub("SkuMob")
+	tDb.vocalizeRaidTargetOnly = false
+	tDb.repeatRaidTargetMarkers = false
+	tDb.autoSetSkuRaidTargetsToInCombatCreatures = true
+	tDb.genericNames = false
+	tDb.enemyCombatStatusMode = "beep"
+	-- the sword sound comes with an audio pack; without it the default beep
+	tDb.InCombatSound = SkuMob.defaults.InCombatSound
+	for tPath in pairs(SkuMob.InCombatSounds) do
+		if string.find(tPath, "Sword_01.mp3", 1, true) then tDb.InCombatSound = tPath end
+	end
+
+	local tFailed = false
+	for _, t in ipairs(tStandardCVars) do
+		local tName, tValue = t[1], t[2] or GetCVarDefault(t[1])
+		if tValue ~= nil and GetCVar(tName) ~= nil then
+			pcall(SetCVar, tName, tValue)
+			local tNow = GetCVar(tName)
+			if tNow ~= tValue and (tonumber(tNow) == nil or tonumber(tNow) ~= tonumber(tValue)) then
+				tFailed = true
+				dprint("SkuMob TA standard: CVar not taken", tName, tostring(tValue), tostring(tNow))
+			end
+		end
+	end
+	tDb.blizzardTargetNameSwitchedOff = true
+
+	local tText = Sku.deEn("Sku Standard für Zielansagen eingestellt", "Sku standard for target announcements set", "Standard Sku pour les annonces de cible réglé")
+	if tFailed then
+		tText = Sku.deEn("Nicht alles konnte eingestellt werden", "Not everything could be set", "Tout n'a pas pu être réglé")
+	end
+	if not tApplyStandardKey() then
+		tText = tText..". "..Sku.deEn("Die Taste Plus ist schon belegt und bleibt, wie sie ist", "The plus key is already in use and stays as it is", "La touche plus est déjà utilisée et reste inchangée")
+	end
+	tSay(tText)
+end
+
+---------------------------------------------------------------------------------------------------------------------------------------
 -- Menu
 local function tAddCategoryLevels(aParent, aSet)
 	for _, tCat in ipairs(TA.CATEGORIES) do
