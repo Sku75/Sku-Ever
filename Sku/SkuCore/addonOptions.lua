@@ -51,6 +51,10 @@ local _L = {
    dbmNoMods   = _DE and "Keine Bossmodule geladen - sie laden beim Betreten der Instanz" or "No boss mods loaded - they load on entering the instance",
    dbmCore     = _DE and "Allgemeine Einstellungen" or "General settings",
    dbmChoice   = _DE and "Auswahl"                or "Choice",
+   noSetter    = _DE and "Diese Einstellung kann nicht geändert werden" or "This setting cannot be changed",
+   setFailed   = _DE and "Fehler beim Ändern:"    or "Error while changing:",
+   notApplied  = _DE and "Wert wurde nicht übernommen" or "Value was not applied",
+   soundTest   = _DE and "Klang anhören"          or "Play sound",
 }
 
 -- ---------------------------------------------------------------------
@@ -993,6 +997,354 @@ local function DBMBuildModList(aSelf)
 end
 
 -- ---------------------------------------------------------------------
+-- [Forever, 28.12.2026] Questie native-options adapter.
+-- Questie 12.22 dropped AceConfig: its settings are data tables on
+-- QuestieOptionsEngine.tabs (tab:Initialize() -> {title, order, items}) drawn by
+-- Questie's own controls. reg:GetOptionsTable("Questie") is nil now, so the
+-- Questie entry vanished from AddOn-Einstellungen. This walks the same data and
+-- renders it with the menu shapes above. Item contract (QuestieOptionsControls):
+--   checkbox set(self, value) | slider set(self, value) | dropdown/fontDropdown set(key)
+--   radioButton get(value)/set(value) | textbox set(text) | button, soundButton func()
+-- Only used when no AceConfig table exists, so older Questie builds keep the
+-- generic path. Everything third-party is pcall-guarded.
+-- ---------------------------------------------------------------------
+local function QNEngine()
+   if not (_G.QuestieLoader and _G.Questie and _G.Questie.db) then return nil end
+   local ok, eng = pcall(function() return _G.QuestieLoader:ImportModule("QuestieOptionsEngine") end)
+   if ok and type(eng) == "table" and type(eng.tabs) == "table" and next(eng.tabs) then return eng end
+   return nil
+end
+
+local function QNAvailable()
+   return QNEngine() ~= nil
+end
+
+-- title/description values are l10n keys or {key, args...}; same rule as Questie's layout.
+local function QNText(aValue)
+   if aValue == nil or aValue == "" then return nil end
+   local ok, l10n = pcall(function() return _G.QuestieLoader:ImportModule("l10n") end)
+   local ok2, res
+   if ok and (type(l10n) == "table" or type(l10n) == "function") then
+      if type(aValue) == "table" then
+         ok2, res = pcall(function() return l10n(unpack(aValue)) end)
+      else
+         ok2, res = pcall(function() return l10n(aValue) end)
+      end
+   end
+   if not ok2 or type(res) ~= "string" then
+      res = type(aValue) == "table" and tostring(aValue[1]) or tostring(aValue)
+   end
+   return CleanText(res)
+end
+
+local function QNCall(aFn, ...)
+   if type(aFn) ~= "function" then return nil end
+   local ok, a, b, c, d = pcall(aFn, ...)
+   if ok then return a, b, c, d end
+   if dprint then dprint("addonOptions: Questie call failed", tostring(a)) end
+   return nil
+end
+
+-- Writes go through here so a failing Questie setter is HEARD instead of silently ignored.
+local function QNSet(aFn, ...)
+   if type(aFn) ~= "function" then tSay(_L.noSetter) return false end
+   local ok, err = pcall(aFn, ...)
+   if not ok then
+      SkuCore.AddonOptions.lastQuestieError = tostring(err)
+      tSay(_L.setFailed .. " " .. tostring(err))
+      return false
+   end
+   return true
+end
+
+local function QNRefresh()
+   local eng = QNEngine()
+   if eng and eng.RefreshStates then pcall(eng.RefreshStates, eng) end
+end
+
+local function QNSorted(aItems)
+   local list = {}
+   for key, item in pairs(aItems or {}) do
+      if type(item) == "table" then list[#list + 1] = { key = key, item = item } end
+   end
+   table.sort(list, function(a, b)
+      local oa, ob = a.item.order or 999, b.item.order or 999
+      if oa == ob then return tostring(a.key) < tostring(b.key) end
+      return oa < ob
+   end)
+   return list
+end
+
+local function QNIsShown(aItem)
+   if aItem.visible == false then return false end
+   if type(aItem.shown) == "function" then
+      local ok, r = pcall(aItem.shown)
+      if ok and not r then return false end
+   end
+   return true
+end
+
+local function QNIsEnabled(aItem)
+   local e = aItem.enabled
+   if e == nil then return true end
+   if type(e) == "function" then
+      local ok, r = pcall(e)
+      return not ok or r and true or false
+   end
+   return e and true or false
+end
+
+local function QNOptionList(aItem)
+   local opts = {}
+   if aItem.type == "fontDropdown" then
+      local names = {}
+      for name in pairs(aItem.fonts or {}) do names[#names + 1] = name end
+      table.sort(names, function(a, b) return a:lower() < b:lower() end)
+      for _, n in ipairs(names) do opts[#opts + 1] = { value = n, label = n } end
+      return opts
+   end
+   local src = aItem.options
+   if type(src) == "function" then src = QNCall(src) end
+   if type(src) ~= "table" then return opts end
+   local order = aItem.sortOrder
+   if type(order) == "function" then order = QNCall(order) end
+   local seen = {}
+   if type(order) == "table" then
+      for _, k in ipairs(order) do
+         if src[k] ~= nil then
+            seen[k] = true
+            opts[#opts + 1] = { value = k, label = CleanText(tostring(src[k])) }
+         end
+      end
+   end
+   local rest = {}
+   for k, label in pairs(src) do
+      if not seen[k] then rest[#rest + 1] = { value = k, label = CleanText(tostring(label)) } end
+   end
+   table.sort(rest, function(a, b) return a.label < b.label end)
+   for _, o in ipairs(rest) do opts[#opts + 1] = o end
+   return opts
+end
+
+local function QNSelectFromOptions(aParent, aName, aOpts, aGet, aSet)
+   MakeSelect(aParent, aName, aOpts,
+      function()
+         local cur = aGet()
+         for _, o in ipairs(aOpts) do
+            if o.value == cur then return o.label end
+         end
+         return cur ~= nil and tostring(cur) or ""
+      end,
+      function(aLabel)
+         for _, o in ipairs(aOpts) do
+            if o.label == aLabel then
+               if aSet(o.value) ~= false then
+                  QNRefresh()
+                  if aGet() ~= o.value then tSay(_L.notApplied) return end
+                  tSay(aName .. " " .. o.label)
+               end
+               return
+            end
+         end
+      end)
+end
+
+local QNBuildItems
+
+-- Radio buttons of one container are ONE exclusive choice -> one select.
+local function QNRenderRadios(aParent, aGroupName, aRadios)
+   local opts = {}
+   for _, r in ipairs(aRadios) do
+      opts[#opts + 1] = { value = r.value, label = QNText(r.title) or tostring(r.value) }
+   end
+   local name = aGroupName or opts[1].label
+   MakeSelect(aParent, name, opts,
+      function()
+         for _, r in ipairs(aRadios) do
+            if QNCall(r.get, r.value) then return QNText(r.title) or tostring(r.value) end
+         end
+         return ""
+      end,
+      function(aLabel)
+         for _, r in ipairs(aRadios) do
+            if (QNText(r.title) or tostring(r.value)) == aLabel then
+               QNSet(r.set, r.value)
+               QNRefresh()
+               tSay(name .. " " .. aLabel)
+               return
+            end
+         end
+      end)
+end
+
+local function QNRenderItem(aParent, aKey, aItem, aPrevName)
+   local t = aItem.type
+   local name = QNText(aItem.title) or QNText(aItem.btnLabel) or tostring(aKey)
+
+   if not QNIsEnabled(aItem) and t ~= "text" and t ~= "divider" and t ~= "container" then
+      local cur = QNCall(aItem.get)
+      local suffix = (cur ~= nil and (type(cur) == "string" or type(cur) == "number")) and (": " .. tostring(cur))
+         or (type(cur) == "boolean" and (": " .. (cur and _L.on or _L.off))) or ""
+      MakeLabel(aParent, name .. suffix .. _L.inactive)
+      return
+   end
+
+   if t == "checkbox" then
+      MakeOnOff(aParent, name,
+         function() return QNCall(aItem.get) end,
+         function(aNew) QNSet(aItem.set, {}, aNew and true or false); QNRefresh() end)
+   elseif t == "slider" then
+      local step = type(aItem.step) == "number" and aItem.step or nil
+      local opts = BuildRangeOpts(aItem.min or 0, aItem.max or 10, step, aItem.isPercent)
+      MakeSelect(aParent, name, opts,
+         function()
+            local cur = tonumber((QNCall(aItem.get)))
+            if not cur then return "" end
+            local best, bestDiff = opts[1], math.huge
+            for _, o in ipairs(opts) do
+               local d = math.abs(o.value - cur)
+               if d < bestDiff then best, bestDiff = o, d end
+            end
+            return best.label
+         end,
+         function(aLabel)
+            for _, o in ipairs(opts) do
+               if o.label == aLabel then
+                  QNSet(aItem.set, {}, o.value, false)
+                  QNRefresh()
+                  tSay(name .. " " .. o.label)
+                  return
+               end
+            end
+         end)
+   elseif t == "dropdown" or t == "fontDropdown" then
+      local opts = QNOptionList(aItem)
+      QNSelectFromOptions(aParent, name, opts,
+         function() return QNCall(aItem.get) end,
+         function(v) return QNSet(aItem.set, v) end)
+   elseif t == "textbox" then
+      local e = Inject(aParent, name)
+      e.dynamic = false
+      e.OnAction = function()
+         local cur = QNCall(aItem.get)
+         tSay(_L.typeText)
+         SkuOptions:EditBoxShow(type(cur) == "string" and cur or (cur ~= nil and tostring(cur) or ""), function()
+            local tText = SkuOptionsEditBoxEditBox:GetText() or ""
+            QNSet(aItem.set, tText)
+            QNRefresh()
+            tSay(name .. " " .. tText)
+         end, false)
+      end
+   elseif t == "button" or t == "soundButton" then
+      if type(aItem.func) ~= "function" then return end
+      local label = name
+      if t == "soundButton" and not QNText(aItem.title) then
+         label = (aPrevName and (aPrevName .. " ") or "") .. _L.soundTest
+      end
+      local e = Inject(aParent, label)
+      e.dynamic = false
+      e.OnAction = function()
+         QNCall(aItem.func, {})
+         QNRefresh()
+         if t ~= "soundButton" then tSay(label .. " " .. _L.executed) end
+      end
+   elseif t == "text" then
+      local txt = QNText(aItem.title)
+      local desc = QNText(aItem.description)
+      if type(aItem.get) == "function" then
+         local g = QNCall(aItem.get)
+         if type(g) == "string" and g ~= "" then txt = CleanText(g) end
+      end
+      local full = (txt and txt ~= "" and desc) and (txt .. ". " .. desc) or txt or desc
+      if full and full ~= "" then MakeLabel(aParent, full) end
+   elseif t == "colorPicker" then
+      MakeLabel(aParent, name .. _L.unsupported)
+   end
+   -- divider / spacer: visual structure only
+end
+
+QNBuildItems = function(aParent, aItems, aGroupName)
+   local radios, radiosAt = {}, nil
+   local prevName
+   for _, e in ipairs(QNSorted(aItems)) do
+      local item = e.item
+      pcall(function()
+         if not QNIsShown(item) then return end
+         local t = item.type
+         if t == "radioButton" then
+            radios[#radios + 1] = item
+            return
+         end
+         if t == "container" then
+            local title = QNText(item.title)
+            -- a container holding only radio buttons is one choice, not a submenu
+            local tOnlyRadios, tRadioList = true, {}
+            for _, ce in ipairs(QNSorted(item.items)) do
+               if ce.item.type == "radioButton" then
+                  if QNIsShown(ce.item) then tRadioList[#tRadioList + 1] = ce.item end
+               else
+                  tOnlyRadios = false
+               end
+            end
+            if tOnlyRadios and #tRadioList > 0 and title and title ~= "" then
+               QNRenderRadios(aParent, title, tRadioList)
+            elseif title and title ~= "" then
+               local sub = Inject(aParent, title)
+               sub.dynamic = true
+               sub.BuildChildren = function(self) QNBuildItems(self, item.items, title) end
+            else
+               QNBuildItems(aParent, item.items, aGroupName)
+            end
+            return
+         end
+         QNRenderItem(aParent, e.key, item, prevName)
+         prevName = QNText(item.title) or prevName
+      end)
+   end
+   if #radios > 0 then pcall(QNRenderRadios, aParent, aGroupName, radios) end
+end
+
+local function QNBuildTab(aParent, aTab)
+   local ok, data = pcall(aTab.Initialize, aTab)
+   if not ok or type(data) ~= "table" or type(data.items) ~= "table" then
+      Inject(aParent, _L.unavailable)
+      return
+   end
+   local tKids = aParent.children or aParent
+   local before = #tKids
+   QNBuildItems(aParent, data.items, QNText(data.title))
+   if #tKids == before then Inject(aParent, _L.empty) end
+end
+
+local function QNBuild(aParent)
+   local eng = QNEngine()
+   if not eng then
+      Inject(aParent, _L.unavailable)
+      return
+   end
+   local tabs = {}
+   for key, tab in pairs(eng.tabs) do
+      if type(tab) == "table" and type(tab.Initialize) == "function" then
+         local ok, data = pcall(tab.Initialize, tab)
+         if ok and type(data) == "table" and data.visible ~= false and type(data.items) == "table" then
+            tabs[#tabs + 1] = { key = key, tab = tab, title = QNText(data.title) or tostring(key), order = data.order or 100 }
+         end
+      end
+   end
+   table.sort(tabs, function(a, b)
+      if a.order == b.order then return a.title < b.title end
+      return a.order < b.order
+   end)
+   for _, t in ipairs(tabs) do
+      local tTab = t.tab
+      local sub = Inject(aParent, t.title)
+      sub.dynamic = true
+      sub.BuildChildren = function(self) QNBuildTab(self, tTab) end
+   end
+   if #tabs == 0 then Inject(aParent, _L.empty) end
+end
+
+-- ---------------------------------------------------------------------
 -- Top level: curated addon list + generic fallback.
 -- ---------------------------------------------------------------------
 local function AppDisplayName(aAppName)
@@ -1021,7 +1373,7 @@ local KNOWN_APPS = {
    { app = "AtlasLoot", label = "Atlas Loot",
      lodAddon = { "AtlasLootContinued_Options", "AtlasLoot_Options", "AtlasLootClassic_Options" } },
    { app = "ECS",       label = "Extended Character Stats" },
-   { app = "Questie",   label = "Questie" },
+   { app = "Questie",   label = "Questie", native = true },
 }
 
 local function tAddonInstalled(aName)
@@ -1062,10 +1414,13 @@ function AddonOptions:AddonOptionsMenuBuilder(aParentEntry)
          tLod = nil
       end
       local tAvailable = reg:GetOptionsTable(k.app) ~= nil or tLod ~= nil
-      if tAvailable then
+      -- [Forever, 28.12.2026] Questie 12.22+ has no AceConfig table; read its own option data instead
+      local tNative = (not tAvailable) and k.native and QNAvailable()
+      if tAvailable or tNative then
          tListed[k.app] = true
          local tApp = k.app
          tEntries[#tEntries + 1] = { label = k.label, build = function(self)
+            if tNative then QNBuild(self) return end
             if tLod then tEnsureLoaded(tLod) end
             BuildGroup(self, tApp, {})
          end }

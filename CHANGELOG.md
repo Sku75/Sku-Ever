@@ -2,6 +2,28 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.08 (28.12.2026)
+
+### Kurzfassung
+- Behoben: Mit Questie 12.22 fehlten die Questie-Einstellungen unter Addons, AddOn-Einstellungen. Questie hat dort keine AceConfig-Tabelle mehr, deshalb fand Sku nichts zum Anzeigen. Jetzt liest Sku Questies neue Einstellungsdaten direkt und zeigt alle Reiter wieder an.
+- Behoben: Im Menü Addons, Questie sagte "Chatmitteilungen" nie, ob es an oder aus ist. Jetzt gibt es "Chatmitteilungen", "Gruppe" und "Schlachtzug" als Ein/Aus-Schalter, die ihren Zustand im Namen tragen. Die fünf Schalter darunter (Quest angenommen, abgebrochen, Fortschritt, abgeschlossen, Gegenstände) zeigen jetzt ebenfalls "Ein" oder "Aus".
+- Im Spiel getestet: das Questie-Menü (Chatmitteilungen, Gruppe, Schlachtzug, Schalter). Die Ansicht in AddOn-Einstellungen ist nur außerhalb des Spiels mit Questies echten Daten geprüft. Ob Questie dann wirklich in Gruppe oder Schlachtzug mitteilt, ist nicht geprüft. Questie sendet nur, solange man in einer Gruppe oder einem Schlachtzug ist.
+
+### Questie in AddOn-Einstellungen
+Was: Questie 12.22 zeichnet seine Einstellungen mit eigenen Daten statt mit AceConfig. Der Eintrag Questie fehlte deshalb in Addons, AddOn-Einstellungen. Jetzt erscheinen alle Reiter. Unterstützt sind Ein/Aus, Auswahllisten (auch Schieberegler als Stufenliste), Textfelder und Knöpfe. Zusammengehörige Auswahlpunkte sind eine Auswahl. Gesperrte Einträge stehen als "inaktiv" im Menü, Farbwähler als "nicht unterstützt". Scheitert das Speichern, sagt Sku es an.
+Wie: SkuCore/addonOptions.lua, neuer Abschnitt "Questie native-options adapter". Greift nur, wenn Questie keine eigene AceConfig-Tabelle mehr hat. Ältere Questie-Versionen laufen unverändert.
+Grenzen: Farbwähler gehen nicht. Nur WoW Forever geprüft.
+
+### Questie-Menü: Zustand von Chatmitteilungen, Gruppe und Schlachtzug
+Was: Das Auswahlmenü für die Kanäle sagte den Zustand nicht an, der Cursor stand beim Öffnen immer auf "Aus". Jetzt sind "Chatmitteilungen", "Gruppe" und "Schlachtzug" Ein/Aus-Einträge wie die anderen Schalter in Sku ("Gruppe;Ein"). Enter schaltet um, man bleibt stehen und hört den neuen Zustand. Gruppe an und Schlachtzug an ergibt Questies Wert "beides"; beide aus ergibt "aus". Schaltet man "Chatmitteilungen" aus und wieder ein, kommt der zuletzt gewählte Kanal zurück, sonst "Gruppe".
+Wie: SkuCore/Options.lua (SkuCore:QuestieMenuBuilder), SkuOptions:MakeToggleNode. Der zuletzt gewählte Kanal steht in SkuCore, QuestieAnnounceChannel.
+Grenzen: Wirkt auf alle Clients mit Questie, getestet nur auf WoW Forever.
+
+### Downloads
+- Sku-Ever-1.08.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 1.07.
+- Nach dem Update genügt /reload.
+
 ## Sku-Ever 1.07 (27.12.2026)
 
 ### Kurzfassung

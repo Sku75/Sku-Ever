@@ -2076,7 +2076,6 @@ function SkuCore:QuestieMenuBuilder()
 		return
 	end
 	local P = _G.Questie.db.profile
-
 	-- Ein/Aus-Umschalter fuer ein boolsches Questie-Profilfeld.
 	local function tBoolToggle(aLabel, aKey)
 		local tNode = SkuOptions:InjectMenuItems(self, {aLabel}, SkuGenericMenuItem)
@@ -2088,33 +2087,60 @@ function SkuCore:QuestieMenuBuilder()
 		tNode.OnAction = function(s, aValue, aName)
 			if aName == L["Off"] then P[aKey] = false elseif aName == L["On"] then P[aKey] = true end
 		end
-		tNode.BuildChildren = function(s)
-			SkuOptions:InjectMenuItems(s, {L["Off"]}, SkuGenericMenuItem)
-			SkuOptions:InjectMenuItems(s, {L["On"]}, SkuGenericMenuItem)
-		end
+		-- Ein/Aus direkt im Eintrag ("Name;Ein"), ENTER schaltet um und bleibt stehen
+		SkuOptions:MakeInPlaceToggle(tNode, L["On"], L["Off"], aLabel)
 	end
 
-	-- Master: Chatmitteilungen-Kanal (Aus / Gruppe / Schlachtzug / Beides)
-	local cOff, cParty, cRaid, cBoth = L["Off"], L["Questie announce party"], L["Questie announce raid"], L["Questie announce both"]
-	local tChan = SkuOptions:InjectMenuItems(self, {L["Questie chat announcements"]}, SkuGenericMenuItem)
-	tChan.dynamic = true
-	tChan.isSelect = true
-	tChan.GetCurrentValue = function(s, aValue, aName)
+	-- Chatmitteilungen: ZWEI Eintraege. "Chatmitteilungen;Ein/Aus" schaltet das Ganze, "Kanal;Gruppe"
+	-- waehlt wohin (Gruppe / Schlachtzug / Beides). Questie kennt nur EINEN Wert (disabled/party/raid/both),
+	-- deshalb merkt sich Sku den zuletzt gewaehlten Kanal fuer das Wiedereinschalten.
+	local cParty, cRaid, cBoth = L["Questie announce party"], L["Questie announce raid"], L["Questie announce both"]
+	local tChanKeys = { "party", "raid", "both" }
+	local tChanLabels = { party = cParty, raid = cRaid, both = cBoth }
+	local function tChanStore() return SkuSettings:Sub("SkuCore", "QuestieAnnounceChannel", "global") end
+	local function tChanRemembered()
 		local v = P.questAnnounceChannel
-		if v == "party" then return cParty elseif v == "raid" then return cRaid
-		elseif v == "both" then return cBoth else return cOff end
+		if tChanLabels[v] then return v end
+		local r = tChanStore().v
+		if tChanLabels[r] then return r end
+		return "party"
 	end
-	tChan.OnAction = function(s, aValue, aName)
-		if aName == cOff then P.questAnnounceChannel = "disabled"
-		elseif aName == cParty then P.questAnnounceChannel = "party"
-		elseif aName == cRaid then P.questAnnounceChannel = "raid"
-		elseif aName == cBoth then P.questAnnounceChannel = "both" end
+	local tOnNode = SkuOptions:InjectMenuItems(self, {L["Questie chat announcements"]}, SkuGenericMenuItem)
+	SkuOptions:MakeToggleNode(tOnNode, {
+		label = L["Questie chat announcements"],
+		get = function() return tChanLabels[P.questAnnounceChannel] ~= nil end,
+		set = function(_, aNew)
+			if aNew then
+				P.questAnnounceChannel = tChanRemembered()
+			else
+				if tChanLabels[P.questAnnounceChannel] then tChanStore().v = P.questAnnounceChannel end
+				P.questAnnounceChannel = "disabled"
+			end
+		end,
+	})
+	-- Gruppe und Schlachtzug je ein eigener Ein/Aus-Schalter. Questies einzelner Wert wird daraus
+	-- zusammengesetzt: beide an = both, nur Gruppe = party, nur Schlachtzug = raid, keiner = disabled.
+	local function tChanSet(aParty, aRaid)
+		local v = "disabled"
+		if aParty and aRaid then v = "both" elseif aParty then v = "party" elseif aRaid then v = "raid" end
+		if v ~= "disabled" then tChanStore().v = v end
+		P.questAnnounceChannel = v
 	end
-	tChan.BuildChildren = function(s)
-		SkuOptions:InjectMenuItems(s, {cOff}, SkuGenericMenuItem)
-		SkuOptions:InjectMenuItems(s, {cParty}, SkuGenericMenuItem)
-		SkuOptions:InjectMenuItems(s, {cRaid}, SkuGenericMenuItem)
-		SkuOptions:InjectMenuItems(s, {cBoth}, SkuGenericMenuItem)
+	local function tChanFlag(aWhich)
+		local v = P.questAnnounceChannel
+		if aWhich == "party" then return v == "party" or v == "both" end
+		return v == "raid" or v == "both"
+	end
+	for _, tWhich in ipairs({ "party", "raid" }) do
+		local tLabel = tChanLabels[tWhich]
+		local tNode = SkuOptions:InjectMenuItems(self, {tLabel}, SkuGenericMenuItem)
+		SkuOptions:MakeToggleNode(tNode, {
+			label = tLabel,
+			get = function() return tChanFlag(tWhich) end,
+			set = function(_, aNew)
+				if tWhich == "party" then tChanSet(aNew, tChanFlag("raid")) else tChanSet(tChanFlag("party"), aNew) end
+			end,
+		})
 	end
 
 	-- Einzel-Optionen (was im Chat geteilt wird)

@@ -1,7 +1,7 @@
 ﻿## Interface: 20506, 11508, 11509, 16001
-## Title: Sku-Ever 1.07
+## Title: Sku-Ever 1.08
 ## SavedVariables: SkuOptionsDB, SkuTranslatedData, SkuErrorLog, SkuDebugLog
-## Version: 1.07
+## Version: 1.08
 
 SkuPerfFileStamp.lua
 SkuEverStartProfile.lua
