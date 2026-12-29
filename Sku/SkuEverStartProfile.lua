@@ -384,7 +384,7 @@ SkuEverStartProfile = {
 					["key2"] = "",
 				},
 				["SKU_KEY_DEBUGMODE"] = {
-					["key"] = "CTRL-SHIFT-F3",
+					["key"] = "",
 					["key2"] = "",
 				},
 				["SKU_KEY_FEEDPET"] = {

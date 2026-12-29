@@ -300,6 +300,18 @@ end
 local function tBuildMacro(aKey)
 	if not tButton or InCombatLockdown() then return nil end
 
+	-- In Instanzen ist die Taste aus (PostClick sagt es an): keine Position, geheime Namen. Der Zonenwechsel beim Verlassen baut neu.
+	if Sku.InInstance() then
+		tButton:SetAttribute("macrotext1", "")
+		tButton.tHadCandidates = nil
+		tButton.tNameSet = nil
+		tBuiltOnce = true
+		tBuiltKey = nil
+		tQuestLogDirty = false
+		tLastBuildX, tLastBuildY = nil, nil
+		return nil
+	end
+
 	local tKey = aKey or tQuestLogKey()
 	local _, tTotal = tGetCandidates(tKey)
 	local tCtx = tGetPlayerContext()
@@ -443,6 +455,10 @@ local function tEnsureButton()
 	end)
 
 	b:SetScript("PostClick", function(self)
+		if Sku.InInstance() then
+			tSpeak(Sku.deEn("In Instanzen nicht verfügbar", "Not available in instances", "Indisponible en instance"))
+			return
+		end
 		if self.tHadCandidates == false then
 			tSpeak(Sku.deEn("kein Questziel im Questlog", "no quest target in your log", "aucune cible de quête dans le journal"))
 			return
@@ -454,7 +470,10 @@ local function tEnsureButton()
 		-- Unveraendertes Ziel heisst NICHT automatisch Fehlschlag: stand schon
 		-- dasselbe Questvieh im Ziel, hat die Taste genau das Richtige getan und
 		-- darf nicht "nicht in Reichweite" melden.
-		if UnitExists("target") and self.tNameSet and self.tNameSet[UnitName("target") or ""] then
+		-- Ein geheimer Name oder eine geheime GUID darf weder Schluessel sein noch verglichen werden. Den Zielwechsel sagt Sku ohnehin an.
+		local tName, tGuid = UnitName("target"), UnitGUID("target")
+		if Sku.IsSecret(tName) or Sku.IsSecret(tGuid) or Sku.IsSecret(self.tOriginalGUID) then return end
+		if UnitExists("target") and self.tNameSet and self.tNameSet[tName or ""] then
 			dprint("questTarget: hit", UnitName("target"),
 				UnitGUID("target") == self.tOriginalGUID and "(target was already this quest mob)" or "(newly targeted)")
 			return
@@ -513,7 +532,7 @@ local function tEnsureDriver()
 	end)
 
 	tDriver:SetScript("OnEvent", function(self, aEvent)
-		if aEvent == "ZONE_CHANGED_NEW_AREA" then tZoneDirty = true end
+		if aEvent == "ZONE_CHANGED_NEW_AREA" or aEvent == "PLAYER_ENTERING_WORLD" then tZoneDirty = true end
 		-- Nur markieren, nicht sofort bauen: QUEST_LOG_UPDATE feuert in Serie.
 		tQuestLogDirty = true
 	end)
@@ -523,6 +542,7 @@ local function tEnsureDriver()
 	tDriver:RegisterEvent("QUEST_REMOVED")
 	tDriver:RegisterEvent("QUEST_TURNED_IN")
 	tDriver:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+	tDriver:RegisterEvent("PLAYER_ENTERING_WORLD")
 	tDriver:RegisterEvent("PLAYER_REGEN_ENABLED")
 	return tDriver
 end

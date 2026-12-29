@@ -990,8 +990,10 @@ function SkuMob:PLAYER_TARGET_CHANGED(event, aUnitId)
 					nameReplaced = tNameReplaced,
 					isOn = function(aKey) return tTA:IsOn(tSetKey, tCat, aKey) end,
 				}
+				-- "Questziel" stays unsaid in instances; the setting itself is not touched
+				local tInInstance = Sku.InInstance()
 				for _, tKey in ipairs(tTA.ORDER[tCat]) do
-					if tTA:IsOn(tSetKey, tCat, tKey) and tTAReaders[tKey] then
+					if tTA:IsOn(tSetKey, tCat, tKey) and tTAReaders[tKey] and not (tInInstance and tKey == "questTarget") then
 						local tOk, tResult = pcall(tTAReaders[tKey], aUnitId, tCtx)
 						if tOk then
 							tAdd(tResult)

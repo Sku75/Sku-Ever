@@ -3587,6 +3587,8 @@ end
 
 ---------------------------------------------------------------------------------------------------------------------------------------
 function SkuChat:DEFAULT_CHAT_FRAME_AddMessage(...)
+	-- Sku's own debug output is not mirrored and not spoken, see dprint in Sku/Core.lua.
+	if Sku.isDebugPrinting then return end
 	-- Installed as a persistent hooksecurefunc (cannot be unhooked); guard the
 	-- body so a disabled SkuChat does not mirror DEFAULT_CHAT_FRAME messages.
 	if SkuChat.IsEnabled and not SkuChat:IsEnabled() then return end

@@ -2,6 +2,29 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.09 (29.12.2026)
+
+### Kurzfassung
+- Die Taste für das nächste Questziel (Alt H) ist in Instanzen abgeschaltet und sagt dort "In Instanzen nicht verfügbar".
+- "Questziel" wird in Instanzen nicht mehr an den Gegnernamen angehängt.
+- Aktuelle Quests sind in Instanzen immer alphabetisch sortiert, die Sortierung lässt sich dort nicht verstellen.
+- Behoben: Strg Umschalt F3 (Fehlersuche) konnte das Spiel aufhängen. Die Taste ist ab Werk nicht mehr belegt.
+- Nur außerhalb des Spiels geprüft, noch nicht im Spiel getestet.
+
+### Instanzen
+Was: Als Instanz zählen Dungeon, Schlachtzug, Schlachtfeld und Arena. Dort gibt es keine Spielerposition, und das Spiel hält die Gegnernamen geheim. Alt H führte deshalb zu Fehlern und suchte Gegner aus der offenen Welt. Alle eigenen Einstellungen bleiben gespeichert und gelten draußen wieder.
+Wie: Sku.InInstance in Core.lua, benutzt in SkuQuest/QuestTarget.lua, SkuQuest/Options.lua und SkuMob/Core.lua. Der Vergleich mit dem Zielnamen in Alt H verträgt jetzt auch außerhalb von Instanzen geheime Namen.
+
+### Fehlersuche (Strg Umschalt F3)
+Was: Mit eingeschalteter Ausgabe im Chat las Sku die eigenen Fehlersuche-Zeilen vor, und jedes Vorlesen erzeugte neue Zeilen, ohne Ende. Jetzt stehen diese Zeilen nur noch im Chatfenster des Spiels und werden von Sku nicht mehr vorgelesen.
+Wie: dprint in Core.lua, SkuChat:DEFAULT_CHAT_FRAME_AddMessage in SkuChat/Core.lua.
+Grenzen: Die Vorgabe ohne Taste gilt für neue Profile. Wer die Taste schon hat, behält sie und kann sie im Menü für die Tasten löschen.
+
+### Downloads
+- Sku-Ever-1.09.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 1.08.
+- Nach dem Update genügt /reload.
+
 ## Sku-Ever 1.08 (28.12.2026)
 
 ### Kurzfassung

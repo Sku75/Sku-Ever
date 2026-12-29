@@ -2701,8 +2701,10 @@ local QUEST_SORT_MODES = {
 	{key = "nearest", label = L["Nach Nähe"]},
 }
 
--- The stored sort mode; a value this version does not know counts as the default.
+-- The stored sort mode; a value this version does not know counts as the default. In instances always the default: without a player
+-- position there are no distances. The stored choice stays and applies again outside.
 local function tGetQuestSortMode()
+	if Sku.InInstance() then return QUEST_SORT_MODES[1] end
 	local tStored = SkuSettings:Sub("SkuQuest").currentQuestSorting
 	for _, tMode in ipairs(QUEST_SORT_MODES) do
 		if tMode.key == tStored then return tMode end
@@ -2811,6 +2813,11 @@ local function tBuildQuestEntries(aParent, aHeader)
 end
 
 local function tBuildQuestSortingEntry(aParent)
+	if Sku.InInstance() then
+		SkuOptions:InjectMenuItems(aParent, {L["Sortierungsoptionen"].." ("..Sku.deEn("in Instanzen immer alphabetisch",
+			"always alphabetical in instances", "toujours alphabétique en instance")..")"}, SkuGenericMenuItem)
+		return
+	end
 	local tEntry = SkuOptions:InjectMenuItems(aParent, {L["Sortierungsoptionen"]}, SkuGenericMenuItem)
 	tEntry.dynamic = true
 	tEntry.isSelect = true

@@ -30,7 +30,7 @@ SkuOptions.skuDefaultKeyBindings = {
    ["SKU_KEY_QUICKWP3SET"] = {key = "CTRL-SHIFT-F7", object = "SkuNav", func = "CreateSkuNavMain",},
    ["SKU_KEY_QUICKWP4"] = {key = "SHIFT-F8", object = "SkuNav", func = "CreateSkuNavMain",},
    ["SKU_KEY_QUICKWP4SET"] = {key = "CTRL-SHIFT-F8", object = "SkuNav", func = "CreateSkuNavMain",},
-   ["SKU_KEY_DEBUGMODE"] = {key = "CTRL-SHIFT-F3", object = "SkuOptions", func = "CreateMainFrame",},
+   ["SKU_KEY_DEBUGMODE"] = {key = "", object = "SkuOptions", func = "CreateMainFrame",},
    -- Neigungssperre beim Schwimmen/Fliegen (pitchlimit 0/88 umschalten,
    -- SkuCore:TogglePitchLock). N wie Neigung; CTRL-SHIFT-N war frei.
    ["SKU_KEY_PITCHLOCK"] = {key = "CTRL-SHIFT-N", object = "SkuOptions", func = "CreateMainFrame",},

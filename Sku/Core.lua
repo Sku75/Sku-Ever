@@ -32,6 +32,13 @@ Sku = {}
 
 -- WoW Forever: inside instances UnitGUID/UnitName return "secret" values for other units. Comparing
 -- them, using them as table keys or concatenating them throws an error. These helpers return nil instead.
+-- True in every instance (dungeon, raid, battleground, arena). There is no player position in there, and on Forever the names of the
+-- units are secret: whatever needs one of the two (quest target key, quest sorting by distance) is off.
+function Sku.InInstance()
+	local _, tType = IsInInstance()
+	return tType ~= nil and tType ~= "none"
+end
+
 function Sku.IsSecret(aValue)
 	return _G.issecretvalue ~= nil and _G.issecretvalue(aValue) == true
 end
@@ -432,8 +439,12 @@ end
 function dprint(...)
 	local d = Sku.debug
 	if not d or (not d.print and not d.log) then return end
-	if d.print then
-		print(...)
+	-- print ends in DEFAULT_CHAT_FRAME:AddMessage, which SkuChat hooks. The flag tells it (and a dprint inside the print) to keep out:
+	-- otherwise every debug line is spoken, speaking writes debug lines again, and that never ends.
+	if d.print and not Sku.isDebugPrinting then
+		Sku.isDebugPrinting = true
+		pcall(print, ...)
+		Sku.isDebugPrinting = false
 	end
 	if d.log then
 		tDebugLogAppend(...)
