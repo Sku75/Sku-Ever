@@ -363,6 +363,7 @@ function SkuCore:Build_ClassTrainerFrameForever(aParentChilds)
 		if tPetName and tPetName ~= "" then tTitle = tTitle .. ": " .. tPetName end
 	else
 		local tTrainerName = UnitName("npc")
+		if Sku.IsSecret(tTrainerName) then tTrainerName = nil end   -- the game keeps NPC names secret in instances
 		tTitle = (tTrainerName and tTrainerName ~= "") and tTrainerName or L["Class Trainer"]
 	end
 	table.insert(aParentChilds, tTitle)

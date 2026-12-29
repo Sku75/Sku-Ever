@@ -2,10 +2,10 @@
 -- Action bar page switching in combat on WoW Forever.
 -- Shift+1 / Shift+2 (ACTIONPAGE1/2) did not switch the bar page in combat. Blizzard's bindings
 -- (Bindings_Camelot.xml) call C_ActionBar.SetActionBarPage in their binding snippet, which is fine
--- by itself; the switch failed because Blizzard's bar code was tainted by Sku (ADDON_ACTION_BLOCKED
--- MainActionBar:SetPointBase and others). That taint source is not found yet.
+-- by itself; the switch failed because Blizzard's bar code was tainted (ADDON_ACTION_BLOCKED
+-- MainActionBar:SetPointBase and others). One taint source is found, see tMarkQuestieHintsSeen below.
 --
--- WORKAROUND until it is: the same keys run through secure buttons (SecureActionButtonTemplate, type
+-- WORKAROUND: the same keys run through secure buttons (SecureActionButtonTemplate, type
 -- "actionbar"). Out of combat the keys are put on the buttons by override bindings and then also work
 -- in combat. The keys themselves stay the ones the player set in Blizzard's key bindings.
 ---------------------------------------------------------------------------------------------------------------------------------------
@@ -90,11 +90,25 @@ local function tUpdateBindings()
 	dprint("ActionPage", "bound", tBound)
 end
 
+-- Questie's speech bubbles "The Journey has been rebuilt!" (Questie, JourneyHints.lua) taint Blizzard's action bars: they are shown with
+-- Blizzard's HelpTip, and every rebuild of the bars (page switch, zone change) looks through the open HelpTips. From then on the bars are
+-- blocked in combat and SetCooldown throws an error for every button. Questie shows the first bubble after every load until it is
+-- acknowledged, which a blind player never does. So Sku marks these hints as seen, the same as their "Got it" button. Questie reads the marks
+-- at the end of its start, about 10 seconds after PLAYER_LOGIN. [29.12.2026]
+local tQuestieHints = { "entry", "zone", "search", "plus", "categories", "dungeon", "history", "settings" }
+local function tMarkQuestieHintsSeen()
+	local tDb = _G.Questie and _G.Questie.db
+	local tSeen = tDb and tDb.global and tDb.global.journeyHintsSeen
+	if type(tSeen) ~= "table" then return end   -- no Questie, or a version without these hints
+	for _, tKey in ipairs(tQuestieHints) do tSeen[tKey] = true end
+end
+
 local gFrame = CreateFrame("Frame")
 for _, tEvent in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "UPDATE_BINDINGS", "PLAYER_REGEN_ENABLED" }) do
 	if Sku.IsEventValid(tEvent) then gFrame:RegisterEvent(tEvent) end
 end
 gFrame:SetScript("OnEvent", function(_, aEvent)
+	if aEvent == "PLAYER_LOGIN" then tMarkQuestieHintsSeen() end
 	if aEvent == "PLAYER_REGEN_ENABLED" and not tRebindAfterCombat then return end
 	if tUpdatePending then return end
 	tUpdatePending = true

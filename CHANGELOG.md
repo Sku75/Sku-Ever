@@ -2,6 +2,25 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.10 (29.12.2026)
+
+### Kurzfassung
+- Behoben: viele Fehlermeldungen und blockierte Aktionsleisten im Kampf, wenn Questie installiert ist.
+- Behoben: In Instanzen ließ sich das Fenster von Lehrern nicht bedienen. Bei Händlern ist dieselbe Stelle abgesichert.
+- Die Lösung für die Aktionsleisten ist im Spiel beim Umschalten der Leistenseite geprüft, noch nicht im Kampf. Lehrer und Händler sind noch nicht im Spiel getestet.
+
+### Aktionsleisten
+Was: Questie zeigt nach jedem Laden eine Sprechblase zu seinem umgebauten Reisetagebuch, bis man sie wegklickt. Solange sie offen war, wurden die Aktionsleisten des Spiels beim Wechsel der Leistenseite oder der Zone gestört. Im nächsten Kampf kamen dann Fehlermeldungen in Serie. Sku markiert diese Einführungshinweise von Questie jetzt beim Laden als gelesen. Sonst ändert Sku an Questie nichts.
+Wie: tMarkQuestieHintsSeen in SkuCore/actionPageForever.lua setzt Questie.db.global.journeyHintsSeen.
+
+### Lehrer und Händler in Instanzen
+Was: Das Spiel hält Namen von Figuren in Instanzen geheim. Sku kam beim Lehrer damit nicht zurecht und baute das Menü nicht auf. Jetzt steht dort eine allgemeine Bezeichnung statt des Namens.
+Wie: Prüfung mit Sku.IsSecret in SkuCore/trainerForever.lua und SkuCore/merchantForever.lua.
+
+### Downloads
+- Sku-Ever-1.10.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 1.09.
+
 ## Sku-Ever 1.09 (29.12.2026)
 
 ### Kurzfassung

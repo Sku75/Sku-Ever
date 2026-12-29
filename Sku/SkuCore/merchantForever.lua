@@ -348,6 +348,7 @@ end
 function SkuCore:Build_MerchantFrame(aParentChilds)
 	-- the merchant's name as the first, read-only line
 	local tMerchantName = UnitName("npc")
+	if Sku.IsSecret(tMerchantName) then tMerchantName = nil end   -- the game keeps NPC names secret in instances
 	if not tMerchantName or tMerchantName == "" then tMerchantName = L["Merchant"] end
 	table.insert(aParentChilds, tMerchantName)
 	aParentChilds[tMerchantName] = {
