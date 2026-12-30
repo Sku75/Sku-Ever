@@ -2,6 +2,27 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.11 (30.12.2026)
+
+### Kurzfassung
+- Behoben: Beim Fliegen mit dem Greifenmeister sagte Sku bei jedem Zonenwechsel "Ihr macht das zu schnell" an, meist doppelt. Im Flug wird diese Meldung jetzt nicht mehr vorgelesen.
+- Behoben: Quest "Geschrumpfte Riesen" (und "Schon wieder geschrumpfte Riesen") in Feralas hatte kein Questziel. Die geschrumpften Kreaturen hatten in den Daten keinen Ort. Jetzt sind ihre Orte eingetragen.
+- Beides ist im Spiel noch nicht getestet. Die Syntax der Dateien ist geprüft.
+
+### Taxiflug: Meldung "Ihr macht das zu schnell"
+Was: Beim Zonenwechsel im Flug meldet das Spiel selbst seinen Kanal Allgemein ab und neu an, und der Server drosselt das mit "Ihr macht das zu schnell" (Fehler 543). Im Fluglog belegt: Die Meldung kam bei jedem Zonenwechsel, 2 bis 4 Sekunden danach. Sku hat sie vorgelesen. Jetzt bleibt sie im Taxiflug stumm, außerhalb des Fluges ist sie weiter hörbar.
+Wie: SkuCore/UIErrors.lua, früh in UIErrorEventHandler, nur auf WoW Forever.
+Grenzen: Die Ursache liegt im Spiel, nicht in Sku. Es fällt nur das Vorlesen weg. Die Fehlernummer 543 ist nur aus dem Log belegt.
+
+### Quest "Geschrumpfte Riesen" in Feralas
+Was: Das Ziel der Quest sind Schrumpfüberreste, die von den geschrumpften Kreaturen kommen. Diese hatten in Skus geladenen Daten keinen Ort, deshalb gab es kein Ziel. Betroffen sind die Quests 7003 und 7725. Die Riesen sind die Klippenriesen im Nordwesten von Feralas, etwa bei 39,3 / 22,9.
+Wie: SkuDB/assets/creatures_fixes.lua, fünf Einträge (14603, 14604, 14638, 14639, 14640) mit den Orten aus Skus Era-Daten.
+Grenzen: Im Spiel nicht geprüft, ob das Ziel jetzt im Questmenü erscheint.
+
+### Downloads
+- Sku-Ever-1.11.zip und Sku-Ever-Spielordner.zip sind neu.
+- SkuPacks.zip, die SkuEngine-ZIPs und der Installer sind unverändert gegenüber 1.10.
+
 ## Sku-Ever 1.10 (29.12.2026)
 
 ### Kurzfassung

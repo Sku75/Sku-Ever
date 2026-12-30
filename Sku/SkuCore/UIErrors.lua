@@ -72,6 +72,14 @@ function UIErrors:UIErrorEventHandler(aEvent, tMessage, tMessage1)
    local tSoundChannel = SkuOptions.db.profile.SkuCore.UIErrors.ErrorSoundChannel or "Talking Head"
    local tOff = "Interface\\AddOns\\Sku\\SkuCore\\assets\\audio\\error\\error_silent.mp3"
 
+   -- Forever: beim Zonenwechsel im Taxiflug drosselt der Server die Kanal-Befehle des
+   -- Spiels selbst ("Ihr macht das zu schnell", Nr. 543, meist doppelt). Harmlos, im
+   -- Log belegt (30.12.2026); im Flug nicht vorlesen, ausserhalb bleibt sie hoerbar.
+   if Sku.isForever and aEvent == "UI_ERROR_MESSAGE" and tonumber(tMessage) == 543
+      and UnitOnTaxi and UnitOnTaxi("player") then
+      return
+   end
+
    if tonumber(tMessage) and tMessage1 then
       tMessage = tMessage1
    end

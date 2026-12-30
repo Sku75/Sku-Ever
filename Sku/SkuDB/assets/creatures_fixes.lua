@@ -785,6 +785,28 @@ local SkuCreaturesFixes = {
         [npcKeys.zoneID] = zoneIDs.TIRISFAL_GLADES,
     },
 
+    -- Geschrumpfte Riesen (Quest 7003 u.a.): Zapped-Kreaturen ohne Spawn in der Basis, Orte aus Era/creatures_fixes.lua (30.12.2026)
+        [14603] = {
+            [npcKeys.spawns] = {[zoneIDs.FERALAS]={{34.54,33.98},{42.52,46.88},{38.25,34.95},{36.47,35.75},{36.42,36.53},{45.46,62.32},{44.15,50.09},{45.9,57.9},{46.49,59.58}}},
+            [npcKeys.zoneID] = zoneIDs.FERALAS,
+        },
+        [14604] = {
+            [npcKeys.spawns] = {[zoneIDs.FERALAS]={{40.93,25.55},{38.07,18.26},{37.99,23.6},{39.61,22.11},{37.76,21.92},{39.16,23.89},{38.52,24.39},{41.15,24.82}}},
+            [npcKeys.zoneID] = zoneIDs.FERALAS,
+        },
+        [14638] = {
+            [npcKeys.spawns] = {[zoneIDs.FERALAS]={{45.1,61.95},{37.71,34.47},{44.34,46.61},{46.78,57.88}}},
+            [npcKeys.zoneID] = zoneIDs.FERALAS,
+        },
+        [14639] = {
+            [npcKeys.spawns] = {[zoneIDs.FERALAS]={{36.14,33.44},{43.13,52.95},{40.15,38.65},{44.99,66.44},{44.12,49.08},{45.23,52.9},{46.83,62.22}}},
+            [npcKeys.zoneID] = zoneIDs.FERALAS,
+        },
+        [14640] = {
+            [npcKeys.spawns] = {[zoneIDs.FERALAS]={{39.9,21.9},{40.44,22.43},{40.32,24.63},{40.72,24.44},{38.69,23.6},{39.67,22.3},{38.78,21.93},{38.23,20.59},{38.17,21.4},{41.05,22.62},{39.62,22.23}}},
+            [npcKeys.zoneID] = zoneIDs.FERALAS,
+        },
+
     -- Below are fake IDs to show specific quest starts/ends only at one specific location even though the
     -- corresponding real NPC has multiple spawns (e.g. "The Kessel Run" requires you to run to Azure Watch even
     -- though "Exarch Menelaous" also spawns at Bloodmyst Isle)
