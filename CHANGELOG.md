@@ -2,6 +2,21 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.12 (31.12.2026)
+
+### Kurzfassung
+- Behoben: Ziele, deren Name Anführungszeichen enthält, fehlten in den Ziellisten der Engine. Betroffen waren 42 Ziele in 11 Gebieten, zum Beispiel "Übelwind" Bennic (Quest "Das kriminelle Element" auf der Insel Zephras) und Kenneth "Kirby" Millstead. Sie stehen jetzt in den Listen und sind per Route erreichbar. Das ist Engine 19.8.
+- Im Spiel getestet: "Übelwind" Bennic wird gefunden und erreicht. Die übrigen ergänzten Ziele sind im Spiel noch nicht einzeln geprüft.
+
+### Ziele mit Anführungszeichen im Namen
+Was: Beim Bau der Ziellisten wurde jede Zeile übersprungen, deren Name ein maskiertes Anführungszeichen enthält. Das Skript, das die Quest-Markierungen setzt, hatte denselben Fehler. Dadurch fehlten die Ziele ganz, und bei Quests wie "Das kriminelle Element" kam man nicht zum Anführer.
+Wie: Die Bau-Skripte lesen solche Namen jetzt richtig. In den Spielordner wurden nur die fehlenden 42 Zeilen ergänzt, bestehende Einträge und ihre Quest-Markierungen bleiben unverändert. Gebiete: Zephras, Hyjal, Flusslande, Elwynn/Sturmwind, Ashenvale, Mulgore, Tanaris/Silithus, Tausend Nadeln, Alteracgebirge/Arathihochland/Vorgebirge von Hillsbrad, Schlingendorntal, Eisenschmiede/Dun Morogh/Loch Modan/Sumpfland.
+Grenzen: Sku-eigene Routen und Wegpunkte sind unverändert.
+
+### Downloads
+- Sku-Ever-1.12.zip (nur die Versionsnummer), Sku-Ever-Spielordner.zip, SkuPacks.zip und die ZIPs SkuEngineEK, HY, KA, KM, KS, KT, NB, RG, SV, ZE und ZW sind neu.
+- Die übrigen SkuEngine-ZIPs und der Installer sind unverändert gegenüber 1.11.
+
 ## Sku-Ever 1.11 (30.12.2026)
 
 ### Kurzfassung
