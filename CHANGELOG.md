@@ -2,6 +2,21 @@
 
 Neueste Version zuerst. Jede neue Version erhöht die Nummer um 0.01. Ab 0.29 beginnt jede Version mit einer Kurzfassung; danach steht zu jeder Änderung, was sich ändert und wie es umgesetzt ist.
 
+## Sku-Ever 1.13 (01.01.2027)
+
+### Kurzfassung
+- Behoben: Die Route zur Wache von Theramore im Magierturm (Quest "Die Rückkehr des Königs?", Marschen von Dustwallow) endete eine Etage zu tief und führte über eine enge Wendeltreppe, an der man am Geländer hängen blieb. Jetzt endet die Route oben bei Jaina, und die Treppe hat Zwischenpunkte. Das ist Engine 19.9.
+- Im Spiel getestet: Die Route vom Fuß des Turms bis zur Wache läuft ohne Stillstand durch. Eine Route von einer anderen Etage des Turms aus ist noch nicht geprüft.
+
+### Magierturm von Theramore
+Was: Die Wache hat in den Wegedaten zwei Knoten übereinander, einen auf der Etage unter Jaina und einen oben. Die Engine nahm bei diesem Ziel die untere. Außerdem verband sie zwei Punkte der Wendeltreppe mit einer einzigen langen Geraden; in einem Spielprotokoll stand der Charakter dort rund 50 Sekunden am Geländer fest.
+Wie: Für die Wache ist die Etage jetzt festgelegt (die bestehende Liste der Etagenkorrekturen in EngineRoute.lua). Für die Treppe setzt die Engine drei Wegpunkte aus dem Netz als Zwischenpunkte ein, so wie schon bei der Treppe zum Greifenmeister in Sturmwind. Der Vergleich der Korrekturliste nutzt jetzt den deutschen oder den englischen Namen; vorher galt nur der deutsche.
+Grenzen: Nur diese Wache und diese Treppe sind betroffen. Die Wegedaten und Skus eigene Routen sind unverändert. Ob es im Turm weitere enge Stellen gibt, ist nicht geprüft.
+
+### Downloads
+- Sku-Ever-1.13.zip, Sku-Ever-Spielordner.zip und SkuPacks.zip sind neu (EngineRoute.lua, Engine_Index.lua, Versionsnummer).
+- Alle SkuEngine-ZIPs und der Installer sind unverändert gegenüber 1.12.
+
 ## Sku-Ever 1.12 (31.12.2026)
 
 ### Kurzfassung

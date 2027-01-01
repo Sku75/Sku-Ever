@@ -770,10 +770,13 @@ end
 -- {name (English, as in the catalog), x, y, z of the floor}
 local FLOOR_FIXES = {
 	{"Farseer Maret Firetend (Shaman Trainer)", 373.3, -2129.4, 120.8},
+	-- [Engine 19.9, 01.01.2027] Theramore, Jaina's tower: the guard of the quest "The Return of the King?" (95198) stands on the top floor next
+	-- to Archmage Tervosh (node z 65.4); the engine took the node of the floor below (z 56.5, the stair landing) and the route ended there
+	{"Theramore Guard", -3755.3, -4461.0, 65.4},
 }
 local function tFloorFix(aCat)
 	for _, f in ipairs(FLOOR_FIXES) do
-		if aCat[3] == f[1] and math.abs(aCat[1] - f[2]) < 1 and math.abs(aCat[2] - f[3]) < 1 then return f[4] end
+		if (aCat[3] == f[1] or aCat[4] == f[1]) and math.abs(aCat[1] - f[2]) < 1 and math.abs(aCat[2] - f[3]) < 1 then return f[4] end
 	end
 end
 -- [Special targets, 15.11.2026] Targets the catalog does not have (no NPC, no node of the engine): {x, y, nameDe, nameEn, kindDe, kindEn,
@@ -1174,6 +1177,9 @@ Engine.PrepareDanger = function(_, aGroup) tPrepareDanger(aGroup) end
 local STAIR_REPAIRS = {
 	-- Stormwind, Trade District, way up to the flight master (Dungar Longdrink)
 	{ top = {-8850.9, 525.8, 106.3}, chain = { {-8835.5, 542.6, 97.4}, {-8843.2, 532.2, 102.9}, {-8847.7, 527.0, 106.2} }, offAxis = 4 },
+	-- [Engine 19.9, 01.01.2027] Theramore, Jaina's tower (Dustwallow Marsh): narrow spiral stair, the link from the landing (-3752.6, -4445.9, z 51.2)
+	-- to (-3749.0, -4452.9, z 55.3) is one straight 8 yd piece; the player was held by the railing at its start (~50 s, log 01.01.2027)
+	{ top = {-3749.0, -4452.9, 55.3}, chain = { {-3750.5, -4448.3, 52.0}, {-3750.1, -4449.5, 52.5}, {-3751.1, -4452.3, 54.1} }, offAxis = 4 },
 }
 local function tStairBottom(aRepair, aPoint, aZ)
 	local tTop, tFirst = aRepair.top, aRepair.chain[1]
